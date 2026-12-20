@@ -6,13 +6,18 @@ import WebKit
 final class AgentHQ: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: NSWindow!
     private var office: LocalOffice!
+    #if TALK_UI_TEST
+    private let monitor = ActivityMonitor(fetch: TalkUI.snapshot)
+    #else
     private let monitor = ActivityMonitor()
+    #endif
     #if APP_TEST
     private let lighting = OfficeSmoke.makeLighting()
     #else
     private let lighting = OfficeLighting()
     #endif
     private var menuBar: MenuBar!
+    private var talk: TalkHost!
     private var quitting = false
 
     static func main() {
@@ -28,7 +33,18 @@ final class AgentHQ: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menuBar = MenuBar(monitor: monitor, lighting: lighting) { [weak self] agent in
             self?.showDashboard(agent)
         }
+        talk = TalkHost(model: menuBar.model, lighting: lighting)
+        menuBar.model.showTalk = { [weak self] id in
+            self?.menuBar.close()
+            self?.talk.show(id)
+        }
+        talk.store.onState = { [weak self] id, state, text in
+            self?.office?.talkState(id, state, text)
+        }
         monitor.start()
+        #if TALK_UI_TEST
+        TalkUI.run(menu: menuBar, host: talk, open: showDashboard, office: { [weak self] in self?.office })
+        #endif
         #if APP_TEST
         OfficeSmoke.start(menu: menuBar, open: showDashboard, current: { [weak self] in
             (self?.office, self?.window)
@@ -66,6 +82,7 @@ final class AgentHQ: NSObject, NSApplicationDelegate, NSWindowDelegate {
         #endif
 
         office = LocalOffice(monitor: monitor, lighting: lighting)
+        office.onTalk = { [weak self] id in self?.menuBar.model.showTalk?(id) }
         window.contentView = office.view
         window.makeFirstResponder(office.view)
         office.load()
@@ -99,6 +116,7 @@ final class AgentHQ: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         quitting = true
+        talk?.stop()
         office?.stop()
         menuBar?.stop()
         monitor.stop()
@@ -117,8 +135,10 @@ final class AgentHQ: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let app = menu("AgentHQ")
         app.addItem(withTitle: "About AgentHQ", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        #if !TALK_PREVIEW
         let check = app.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
         check.target = self
+        #endif
         app.addItem(.separator())
         app.addItem(withTitle: "Hide AgentHQ", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h").keyEquivalentModifierMask = [.command, .option]
@@ -143,6 +163,7 @@ final class AgentHQ: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item.representedObject = command.rawValue
         }
         let view = menu("View")
+        view.addItem(withTitle: "Agent Chat", action: #selector(showTalk), keyEquivalent: "j").target = self
         add(view, "Search Agents or Tasks", "k", .search)
         add(view, "All Agents", "1", .new)
         add(view, "Activity Feed", "2", .history)
@@ -161,6 +182,8 @@ final class AgentHQ: NSObject, NSApplicationDelegate, NSWindowDelegate {
         add(help, "How AgentHQ Works", "?", .about)
         NSApp.mainMenu = bar
     }
+
+    @objc private func showTalk() { menuBar.model.showTalk?(nil) }
 
     @objc private func checkForUpdates() {
         menuBar.show()

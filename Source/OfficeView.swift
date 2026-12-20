@@ -19,6 +19,7 @@ final class LocalOffice: NSObject, WKScriptMessageHandlerWithReply, WKNavigation
     private var ready = false
     private var recovering = false
     let view: WKWebView
+    var onTalk: ((String) -> Void)?
 
     init(monitor: ActivityMonitor, lighting: OfficeLighting) {
         self.monitor = monitor
@@ -123,6 +124,18 @@ final class LocalOffice: NSObject, WKScriptMessageHandlerWithReply, WKNavigation
             UserDefaults.standard.set(command == "still", forKey: "OfficeStill")
             replyHandler(true, nil)
         default:
+            if command.hasPrefix("talk:") {
+                let id = String(command.dropFirst(5))
+                guard UUID(uuidString: id) != nil,
+                      let agents = monitor.snapshot?["agents"] as? [[String: Any]],
+                      agents.contains(where: { $0["id"] as? String == id }), let onTalk else {
+                    replyHandler(nil, "Session unavailable")
+                    return
+                }
+                onTalk(id)
+                replyHandler(true, nil)
+                return
+            }
             if let scene = OfficeScene(rawValue: command) {
                 UserDefaults.standard.set(scene.rawValue, forKey: "OfficeScene")
                 replyHandler(true, nil)
@@ -135,6 +148,13 @@ final class LocalOffice: NSObject, WKScriptMessageHandlerWithReply, WKNavigation
             lighting.select(mode)
             replyHandler(true, nil)
         }
+    }
+
+    func talkState(_ id: String, _ state: String, _ text: String) {
+        guard ready else { return }
+        view.callAsyncJavaScript("window.dispatchEvent(new CustomEvent('office-talk', {detail: {id, state, text}}))",
+                                 arguments: ["id": id, "state": state, "text": CodexFeed.publicPreview(text)],
+                                 in: nil, in: .page, completionHandler: nil)
     }
 
     func inspect(_ id: String) {

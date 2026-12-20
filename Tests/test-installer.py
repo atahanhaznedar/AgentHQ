@@ -40,7 +40,7 @@ def run(*args):
     return subprocess.check_output(args, text=True).strip()
 
 
-def exercise_installer(work, server, kit, identifier):
+def exercise_installer(work, server, kit, identifier, *, retry_case):
     app = work / "InstallerHarness.app"
     contents = app / "Contents"
     executable = contents / "MacOS/InstallerHarness"
@@ -115,6 +115,11 @@ def exercise_installer(work, server, kit, identifier):
         run("codesign", "--verify", "--deep", "--strict", app)
         result.unlink()
 
+    if retry_case:
+        attempt("Signed update after one failed download and retry", signed, archive, "relaunched", True, retry=True)
+        assert server.requests.count(ARCHIVE) == 2, server.requests
+        return
+
     # Even a properly signed feed must match the release the user approved.
     different = sign_feed(xml.replace(">1.6<", ">1.7<"))
     attempt("Different version", different, archive, "rejected:", False)
@@ -125,11 +130,9 @@ def exercise_installer(work, server, kit, identifier):
     changed = bytearray(archive)
     changed[10] ^= 1  # ZIP local-header timestamp
     attempt("Modified ZIP", signed, changed, "rejected:", True)
-    attempt("Signed update after one failed download and retry", signed, archive, "relaunched", True, retry=True)
 
 
-if __name__ == "__main__":
-    kit = Path(run(ROOT / "BuildTools/fetch-sparkle.sh"))
+def run_case(kit, *, retry_case):
     identifier = "local.agenthq.installertest." + uuid.uuid4().hex
     with tempfile.TemporaryDirectory(prefix="InstallerHarness.") as temp:
         work = Path(temp).resolve()
@@ -137,10 +140,19 @@ if __name__ == "__main__":
         with http.server.ThreadingHTTPServer(("127.0.0.1", 0), FixtureServer) as server:
             threading.Thread(target=server.serve_forever, daemon=True).start()
             try:
-                exercise_installer(work, server, kit, identifier)
+                exercise_installer(work, server, kit, identifier, retry_case=retry_case)
             finally:
                 server.shutdown()
+                os.chdir(ROOT)
                 # Sparkle also writes preferences and caches for this run's unique test bundle.
                 subprocess.run(["defaults", "delete", identifier], stderr=subprocess.DEVNULL)
                 (Path.home() / "Library/Preferences" / f"{identifier}.plist").unlink(missing_ok=True)
                 shutil.rmtree(Path.home() / "Library/Caches" / identifier, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    kit = Path(run(ROOT / "BuildTools/fetch-sparkle.sh"))
+    # A Sparkle helper may still be shutting down after the corrupted ZIP.
+    # Give the next installation its own bundle ID, app directory and server.
+    run_case(kit, retry_case=False)
+    run_case(kit, retry_case=True)

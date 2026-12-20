@@ -4,6 +4,7 @@ import SQLite3
 /// One short-lived, read-only view of the local Codex indexes per refresh.
 /// All database errors stay local. The UI can retry without receiving SQL or paths.
 struct CodexFeed {
+    static func publicPreview(_ text: String) -> String { clean(text, limit: 70) }
     private let home: URL
     private static let recent = 15 * 60
     private static let quiet = 5 * 60

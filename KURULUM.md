@@ -11,6 +11,15 @@
 
 AgentHQ, Codex’i kurmaz veya senin adına oturum açmaz. Aynı macOS kullanıcı hesabındaki uyumlu Codex kayıtlarını salt okunur olarak kontrol eder. Ayrı API anahtarı gerekmez. Bir başkasının Codex klasörünü veya hesap dosyalarını kopyalama.
 
+## Ajanla konuşma
+
+**AgentHQ 1.6** ile sohbet ana uygulamaya eklendi. 1.5 kullanıyorsan robot menüsünden **Check for Updates**, ardından **Update & Restart** seç. Ofis tercihlerin korunur. Ayrı Talk önizlemesini kullandıysan onu kapatıp ana uygulamada **Chat** düğmesini kullan. Dil ve kısayol tercihlerini ana uygulamada ayarlayabilirsin. Uygulamadan çıkmadan veya güncellemeden önce devam eden işleri bitir ve taslaklarını kaydet.
+
+1. Menü çubuğundan **Chat**, ajan ayrıntılarından **Open chat** seç veya panelde **⌘J** tuşlarına bas. Kalem simgesiyle seçtiğin klasörde yeni bir Codex sohbeti de başlatabilirsin.
+2. Mesajını yaz veya mikrofonu basılı tut. macOS ilk kullanımda mikrofon ve konuşma tanıma izni isteyebilir. İzin verdikten sonra tekrar basılı tut. Taslağını kontrol et ve **Send** ile gönder. Bu işlem mevcut Codex hesabının kullanım sınırlarına tabidir ve gerçek bir işlem başlatabilir.
+3. Ayarlardan Türkçe veya İngilizceyi, sesli yanıtı ve basılı tutarak konuşma kısayolunu seçebilirsin. Cihazda tanıma yoksa Apple üzerinden çevrimiçi tanımaya ayrıca izin vermen gerekir. Bu durumda ses Apple’a gönderilebilir.
+4. AgentHQ’nun yönettiği iş sürerken **Steer** ile ek talimat yollayabilir, **Stop task** ile durdurabilirsin. Başka bir uygulamada çalışan iş için taslağı kopyala veya görev tamamlandıktan sonra sohbeti yenile. Alt ajanlarda **Message lead** ile ana sohbet için bir taslak oluşturabilirsin. Mesajı sen gönderirsin.
+
 ## Hangi sayı ne anlama geliyor?
 
 - **…** İlk okuma sürüyor.

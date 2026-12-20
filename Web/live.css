@@ -407,3 +407,44 @@
     width: 54px;
   }
 }
+
+/* Conversation cues replace the ordinary task tag only during a live exchange. */
+.talk-open { width: 100%; margin-top: 12px; }
+.agent[data-talk] { z-index: 6; }
+.agent[data-talk] .tag { visibility: hidden; }
+.chat-bubble {
+  position: absolute;
+  bottom: 97%;
+  left: 50%;
+  translate: -50% 0;
+  width: max-content;
+  max-width: 17cqw;
+  padding: .5em .78em;
+  font-size: clamp(11px, 1.17cqw, 16px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+  border-radius: 12px;
+  background: #075646;
+  color: #fff;
+  box-shadow: 0 2px 6px #0002;
+  pointer-events: none;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.agent[data-talk] .robot { rotate: -5deg; scale: 1.04; }
+.agent[data-talk=approval] .chat-bubble { background: #97460a; }
+.agent[data-talk=offline] .chat-bubble { background: #9c3438; }
+.agent[data-talk=reply] .chat-bubble { font-size: clamp(10px,1.08cqw,14px); }
+.scene.split .chat-bubble { max-width: 25cqw; }
+.agent.roaming.at-edge .chat-bubble { left: auto; right: 0; translate: 0; }
+@media (prefers-reduced-motion:no-preference) {
+  .scene:not(.still) .agent[data-talk=listening] .chat-bubble { animation: listening 1.1s infinite; }
+  .scene:not(.still) .agent:is([data-talk=typing],[data-talk=thinking]) .chat-bubble {
+    animation: talking .7s ease-in-out alternate infinite;
+  }
+}
+@keyframes listening { 0%,100% { box-shadow: 0 0 0 2px #46e9bb55; } 50% { box-shadow: 0 0 0 7px #46e9bb33; } }
+@keyframes talking { to { transform: translateY(-3px); } }

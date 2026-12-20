@@ -28,6 +28,7 @@ struct ActivityPanel: View {
             }
             Divider()
             footer
+            #if !TALK_PREVIEW
             Divider()
             if let issue = releases.issue {
                 Label(issue, systemImage: "exclamationmark.triangle")
@@ -37,6 +38,9 @@ struct ActivityPanel: View {
                     .padding(.horizontal, 20).padding(.top, 8)
             }
             releaseBar
+            #else
+            Text("AgentHQ Talk · Local preview").font(.caption).foregroundStyle(.secondary).frame(height: 35)
+            #endif
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(appearance == .dark ? Color(red: 0.06, green: 0.07, blue: 0.085)
@@ -253,6 +257,12 @@ struct ActivityPanel: View {
                     .background(accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 8))
             }
             .buttonStyle(.plain).keyboardShortcut("o")
+            Button { model.showTalk?(model.detail?.id) } label: {
+                Label(model.chatCount > 0 ? "Chat (\(model.chatCount))" : "Chat", systemImage: "bubble.left.fill")
+                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(accent)
+                    .padding(.vertical, 8)
+            }
+            .buttonStyle(.plain).keyboardShortcut("j").help("Chat or dictate a message")
             Spacer()
             Button { NSApp.terminate(nil) } label: {
                 Label("Quit", systemImage: "power").font(.system(size: 12, weight: .medium))

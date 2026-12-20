@@ -4,7 +4,7 @@ import SwiftUI
 
 /// Narrow projection of the same snapshot displayed in the dashboard.
 struct MenuAgent: Identifiable {
-    let id, name, role, thread, note, state, turn: String
+    let id, name, role, thread, projectID, note, state, turn: String
     let lead: Bool
     let elapsed: Int?
     let steps: [Step]
@@ -68,7 +68,7 @@ struct MenuSnapshot {
                              date: Date(timeIntervalSince1970: Double(time) / 1000))
             }
             let agent = MenuAgent(id: id, name: name, role: row["role"] as? String ?? "Agent",
-                                  thread: titles[project] ?? "Codex thread", note: notes[project] ?? "",
+                                  thread: titles[project] ?? "Codex thread", projectID: project, note: notes[project] ?? "",
                                   state: state, turn: row["turn"] as? String ?? "Unknown",
                                   lead: row["lead"] as? Bool == true, elapsed: row["elapsed"] as? Int,
                                   steps: steps, avatar: row["avatar"] as? Int ?? 0)
@@ -83,6 +83,8 @@ struct MenuSnapshot {
 final class MenuModel: ObservableObject {
     @Published var feed = MenuSnapshot()
     @Published var selected: String?
+    @Published var chatCount = 0
+    var showTalk: ((String?) -> Void)?
     var detail: MenuAgent? {
         guard let selected else { return nil }
         return feed.agents.first { $0.id == selected }
@@ -107,6 +109,7 @@ final class MenuBar: NSObject, NSPopoverDelegate {
     let releases = UpdateMonitor()
     #endif
     private var releaseUpdates: AnyCancellable?
+    private var chatUpdates: AnyCancellable?
     private var issueUpdates: AnyCancellable?
     private var updates: AnyCancellable?
     private let lighting: OfficeLighting
@@ -121,7 +124,11 @@ final class MenuBar: NSObject, NSPopoverDelegate {
         self.lighting = lighting
         super.init()
         if let button = item.button {
+            #if TALK_PREVIEW
+            button.image = NSImage(systemSymbolName: "bubble.left.and.bubble.right.fill", accessibilityDescription: "AgentHQ Talk")
+            #else
             button.image = Self.robot()
+            #endif
             button.imagePosition = .imageLeading
             button.imageScaling = .scaleNone
             button.font = .monospacedDigitSystemFont(ofSize: 13, weight: .semibold)
@@ -159,7 +166,11 @@ final class MenuBar: NSObject, NSPopoverDelegate {
             guard let self, self.isOpen else { return }
             self.resize()
         }
-        #if !APP_TEST
+        chatUpdates = model.$chatCount.receive(on: RunLoop.main).sink { [weak self] _ in
+            guard let self else { return }
+            self.setStatus(update: self.releases.available != nil)
+        }
+        #if !APP_TEST && !TALK_PREVIEW
         releases.start()
         #endif
     }
@@ -182,9 +193,10 @@ final class MenuBar: NSObject, NSPopoverDelegate {
         let label = value.date != nil ? "\(count) active agent\(count == 1 ? "" : "s")" :
             value.offline ? "Codex activity unavailable" : "Checking Codex activity"
         let text = value.date != nil ? String(count) : value.offline ? "–" : "…"
-        let title = text + (update ? " ↑" : "")
+        let title = text + (update ? " ↑" : "") + (model.chatCount > 0 ? " •\(model.chatCount)" : "")
         if countText != title {
-            let detail = label + (update ? " · Update available" : "")
+            let detail = label + (update ? " · Update available" : "") +
+                (model.chatCount > 0 ? " · \(model.chatCount) chats need attention" : "")
             item.button?.title = " " + title
             item.button?.toolTip = "AgentHQ · " + detail
             item.button?.setAccessibilityValue(detail)
@@ -223,6 +235,7 @@ final class MenuBar: NSObject, NSPopoverDelegate {
     func stop() {
         releases.stop()
         releaseUpdates = nil
+        chatUpdates = nil
         issueUpdates = nil
         updates = nil
         appearanceUpdates = nil

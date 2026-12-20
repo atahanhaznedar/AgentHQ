@@ -241,6 +241,40 @@
       .join('');
   }
 
+  // Only short, explicitly initiated chat activity is projected onto the map.
+  // No conversation history, drafts or voice audio enters the page.
+  const conversations = new Map();
+  function decorateChat(id, el) {
+    if (!el) return;
+    const previous = el.querySelector('.chat-bubble');
+    const entry = conversations.get(id);
+    if (!entry) {
+      previous?.remove();
+      delete el.dataset.talk;
+      return;
+    }
+    el.dataset.talk = entry.state;
+    const bubble = previous || document.createElement('span');
+    bubble.className = 'chat-bubble';
+    bubble.textContent = entry.text;
+    if (!previous) el.appendChild(bubble);
+  }
+  window.addEventListener('office-talk', ({ detail: { id, state, text } }) => {
+    const labels = { chat: 'In chat', listening: 'Listening…', thinking: 'Thinking…',
+      typing: 'Typing…', approval: 'Needs approval', reply: text || 'Replied', offline: 'Disconnected' };
+    const prior = conversations.get(id);
+    clearTimeout(prior?.timer);
+    conversations.delete(id);
+    if (Object.hasOwn(labels, state)) {
+      const entry = { state, text: labels[state] };
+      entry.timer = setTimeout(() => {
+        conversations.delete(id);
+        decorateChat(id, mapButton(id));
+      }, ['chat', 'reply', 'offline'].includes(state) ? 7500 : 55000);
+      conversations.set(id, entry);
+    }
+    decorateChat(id, mapButton(id));
+  });
   // Retain a keyed DOM node per visible session so live updates preserve focus and animation.
   function robot(a, index) {
     let b = mapButton(a.id);
@@ -277,6 +311,7 @@
         <span class="snippet">${esc(a.summary)}</span>
         <span class="context">${esc(stateText(a))} · ${esc(a.lead ? 'Lead' : short(project(a.project)?.name || 'Subagent', 24))}</span>
       </span>${badge}<span class="sr-only">${esc(a.name)} ${esc(a.task)}. ${esc(stateText(a))}.</span>`;
+    decorateChat(a.id, b);
     return b;
   }
 
@@ -785,7 +820,7 @@
           ? 'Disconnected · showing last known state'
           : paused
             ? 'Display paused · Codex continues running'
-            : 'Local Codex · read-only';
+            : 'Local Codex · Live activity';
       const closed = a.status === 'idle' || a.status === 'blocked';
       const title =
         a.status === 'stale'
@@ -802,6 +837,7 @@
         <div class="identity">${avatar(a)}<div><h2>${esc(a.name)}</h2><p>${esc(teamLabel(a))}</p></div>
         <span class="state" data-status="${a.status}"><i class="dot"></i>${esc(stateText(a))}</span></div>
         <div class="sync">${notice}</div>
+        <button class="primary talk-open" data-talk-open>${icon('messages-square')}Open chat</button>
         <section class="assignment">
           <h3>${symbol(office.projects.indexOf(p))}<span>${esc(p.name)}</span></h3>
           ${p.workspace ? '<p>' + esc(p.workspace) + '</p>' : ''}
@@ -830,11 +866,13 @@
       </div>`;
       if (!drawer.open) drawer.innerHTML = html;
       else {
-        const keep = document.activeElement.dataset.member,
+        const keepTalk = document.activeElement.hasAttribute('data-talk-open'),
+          keep = document.activeElement.dataset.member,
           top = drawer.scrollTop;
         $('.dialog-body', drawer)?.remove();
         drawer.insertAdjacentHTML('beforeend', html.slice(html.indexOf('<div class="dialog-body">')));
-        if (keep)
+        if (keepTalk) $('[data-talk-open]', drawer)?.focus({ preventScroll: true });
+        else if (keep)
           ($('[data-member="' + keep + '"]', drawer) || $('[data-close]', drawer)).focus({
             preventScroll: true,
           });
@@ -849,6 +887,16 @@
     applyFilters();
   });
   drawer.addEventListener('click', (e) => {
+    if (e.target.closest('[data-talk-open]')) {
+      const target = inspector;
+      window.webkit.messageHandlers.office.postMessage('talk:' + target).then(() => {
+        if (inspector === target) drawer.close();
+      }).catch(() => {
+        const button = $('[data-talk-open]', drawer);
+        if (button && inspector === target) button.textContent = 'Session unavailable · Retry';
+      });
+      return;
+    }
     const id = e.target.closest('[data-member]')?.dataset.member;
     if (!id) return;
     reset();
@@ -878,10 +926,11 @@
       <h3>Who’s here</h3><p>Each lead represents a conversation. Its short name uses the last four characters of its thread ID. Delegates use Codex nicknames and assignment labels. Select a thread to isolate the team.</p>
       <h3>Reading the floor</h3><p>Working means one turn is in progress. Team means multiple turns are running in the same conversation. It does not imply a meeting. Failed marks a failed turn. Quiet means the last update was more than five minutes ago. Completed and interrupted turns move to the lounge.</p>
       <p>Sessions leave the view after 15 minutes without updates. The displayed times and events reflect the latest turn. Robot colors and seating are visual aids. Codex does not report a completion percentage here.</p>
+      <h3>Talk to Codex</h3><p>Select an agent and choose Open chat. You can also press ⌘J or use Chat in the menu bar. Chat sends your reviewed text to Codex. The voice settings let you choose a language, a hold-to-talk shortcut and spoken replies. A task running in another client must be steered there.</p>
       <h3>Workspaces</h3><p>Click the workspace name or press ⌘3 to choose Codex Office, Nordic Office, Kyoto Garden or Orbit Station. Your Mac remembers the selection. Agents, filters and activity stay in place.</p>
       <h3>Lighting</h3><p>Automatic follows your Mac’s local time. Day starts at 07:00 and night starts at 19:00, even while the display is paused. Use the sun or moon menu to keep any workspace in day or night mode.</p>
       <h3>Office motion</h3><p>Walking routes are illustrative. Props reflect the latest recorded action, such as a file edit, search or team update. Use the walking icon to turn off animations while keeping live updates on.</p>
-      <h3>Updates</h3><p>AgentHQ checks GitHub Releases at launch and daily. When ↑ appears next to the agent count, open the robot menu and choose <strong>Update &amp; Restart</strong>. AgentHQ verifies the signed update, installs it and returns to the menu bar. Codex keeps running. Use the gear for release notes, manual checks and daily check settings.</p>
+      <h3>Updates</h3><p>AgentHQ checks GitHub at launch and daily. When ↑ appears, finish active chats, save drafts and choose <strong>Update &amp; Restart</strong> in the robot menu. Use the gear for manual checks and settings.</p>
       <h3>Privacy</h3><p>AgentHQ reads local activity for this macOS user. The update request sends no Codex records. The app excludes full prompts, raw terminal output and internal reasoning.</p></section>`,
     );
   };

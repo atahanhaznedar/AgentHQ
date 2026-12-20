@@ -167,12 +167,18 @@ enum OfficeSmoke {
                 guard window.appearance?.name == expected, menu.panelAppearance == expected else {
                     throw Failure(message: "Native appearance for \(mode) \(scene)")
                 }
-                try await check("""
+                let ready = """
                     document.documentElement.dataset.theme === '\(scene)' &&
                     document.getElementById('lighting').value === '\(mode)' &&
-                    getComputedStyle(document.querySelector('.\(scene)-room')).opacity === '1' &&
-                    getComputedStyle(document.querySelector('.\(scene == "day" ? "night" : "day")-room')).opacity === '0'
-                    """, "\(mode) · \(scene) across office, window and panel")
+                    getComputedStyle(document.querySelector('.room.\(scene)-room')).opacity === '1' &&
+                    getComputedStyle(document.querySelector('.room.\(scene == "day" ? "night" : "day")-room')).opacity === '0'
+                    """
+                // WebKit can start the fade a few frames after the native window changes.
+                for _ in 0..<20 {
+                    if try await office.view.evaluateJavaScript(ready) as? Bool == true { break }
+                    try await pause(75)
+                }
+                try await check(ready, "\(mode) · \(scene) across office, window and panel")
             }
             func waitFor(_ mode: String) async throws {
                 for _ in 0..<90 {

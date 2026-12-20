@@ -19,9 +19,25 @@ See your local Codex agents at work. A menu bar robot shows the active count. Op
 
 ## First connection
 
-AgentHQ is an independent, read-only viewer. It does not install Codex, sign you in, create tasks or require a separate API key. It checks for compatible records under the current macOS user’s home directory. If no records are available, use **Setup guide** in the menu and start a local Codex task. AgentHQ retries every two seconds, even with its dashboard closed.
+AgentHQ independently monitors local Codex activity in read-only mode. Opening Chat adds an optional connection to your signed-in Codex CLI. AgentHQ does not install Codex or sign you in. It checks for compatible records under the current macOS user’s home directory. If no records are available, use **Setup guide** in the menu and start a local Codex task. AgentHQ retries every two seconds, even with its dashboard closed.
 
 The connection is scoped to the local data directory. Users sharing a macOS login can see activity in that directory. Cloud-only tasks and clients using different storage formats may be absent. No Terminal or local server is required to run the packaged app.
+
+## Talk to an agent
+
+Chat is built into **AgentHQ 1.6**. If you have 1.5, open the robot menu, choose **Check for Updates** and click **Update & Restart**. The update keeps your office preferences. If you tried the separate Talk preview, quit it and use Chat from the main robot menu. Your Codex conversations stay in Codex. Set your preferred language and shortcut in AgentHQ.
+
+1. Choose **Chat** in the menu bar, press **⌘J** in the dashboard or select a robot and choose **Open chat**.
+2. Select a lead or use the compose button to start a Codex conversation in a folder you choose. Read the thread title before sending. Use **Earlier messages** for older history.
+3. Type or hold the microphone to dictate. Release it and edit the draft. **Send** or **⌘Return** sends the message. **Steer** adds instructions to the current turn owned by AgentHQ. **Stop task** requests interruption.
+4. Choose the sliders for English or Turkish, optional spoken replies and a global hold-to-talk shortcut. Choose a chat before using the shortcut. Grant macOS Microphone and Speech Recognition permissions when prompted, then hold again. Dictation stops on release, when the chat loses focus or after 45 seconds. Audio is never stored by AgentHQ. On-device recognition is preferred. If unavailable, online transcription via Apple needs an explicit opt-in. The keyboard works without speech permissions.
+5. The menu bar shows an extra dot and count for chats needing attention. Review any permission request in the focused chat. Unsupported or background permission requests are declined. Never grant a request you do not understand.
+
+AgentHQ uses the [Codex App Server](https://developers.openai.com/codex/app-server/) protocol over local standard input and output. Chat requires a compatible, signed-in Codex CLI. Messages use your normal Codex account and usage limits. The selected folder and Codex permissions matter because sending a message can start real work. The monitor continues independently if chat is unavailable.
+
+AgentHQ can resume saved, idle local threads. For live turns running in another client, copy the draft into that client or refresh after completion. For delegates, **Message lead** prepares an editable draft in their lead thread. Review it before sending. AgentHQ never automatically retries an unconfirmed send. Refresh the conversation before resending. Only the current AgentHQ process receives live reply notifications for conversations it controls.
+
+History is provided by Codex. AgentHQ remembers recent lead IDs, language and shortcut in macOS preferences. Drafts are held in memory. The native chat can display full messages. The WebKit dashboard receives status cues and a short filtered reply preview. Be mindful when screen sharing. Finish active chats and save drafts before quitting or updating AgentHQ.
 
 ## Get updates
 
@@ -55,6 +71,7 @@ A **0** means there are no active agents in the available records. A **–** mea
 
 | Shortcut | Action |
 | --- | --- |
+| ⌘J | Open Agent Chat |
 | ⌘K | Search agents and tasks |
 | ⌘1 | Show all agents |
 | ⌘2 | Show the activity feed |
@@ -73,6 +90,8 @@ A **0** means there are no active agents in the available records. A **–** mea
 - `Source/ActivityMonitor.swift` coordinates a single snapshot reader, refreshing after wake and clearing stale menu counts on failure. Pausing the dashboard leaves the menu live.
 - `Source/CodexFeed.swift` reads `state_5.sqlite` and `thread_history_1.sqlite` in read-only mode under `~/.codex` or the process’s `CODEX_HOME` directory. This internal Codex format can change. Sessions unavailable on this Mac are outside its scope.
 - `Source/OfficeView.swift` loads the bundled office in nonpersistent WebKit. It receives the shared data through a local message handler. AgentHQ opens no network port. No credentials, full prompts, private reasoning, raw commands or tool outputs are included in the projection. Thread names and progress updates can still be sensitive when screen sharing.
+
+- `Source/CodexClient.swift` owns the local JSON-RPC transport. `Source/TalkStore.swift` owns session history, turn IDs, delivery and approval handling. `Source/TalkHost.swift`, `Source/TalkView.swift` and `Source/TalkVoice.swift` implement the chat panel, voice controls and global shortcut. Web content can only open chat for a recent session. It cannot send a prompt or approve actions.
 
 ## Build from source
 
@@ -111,6 +130,26 @@ The installer test requires a logged-in Apple silicon Mac. It serves synthetic r
 1. Increase both `CFBundleShortVersionString` and the integer `CFBundleVersion` in `Info.plist`. Run the tests on macOS and commit the source.
 2. On the release Mac, use `./build.sh "$dir/release"` followed by `./BuildTools/package-release.sh "$dir/release/AgentHQ.app" "$dir/dist"` with a fresh `dir=$(mktemp -d)`. The script expects the matching `local.agenthq.office` Sparkle key in Keychain. Keep this key private. Losing it requires a manual installation to establish a new key.
 3. Create a GitHub release for the tested commit, using a tag such as `v1.5` that matches the version. Attach **all three** files from `dist` before making it the latest stable release. They are `AgentHQ-Mac-arm64.zip`, `appcast.xml` and `SHA256SUMS.txt`. Do not modify the XML or repackage the ZIP after signing.
+
+## Chat test commands
+
+Run the following offline checks from the source directory. The optional preview build uses its own bundle ID and disables release updates so it can run alongside AgentHQ.
+
+```sh
+dir=$(mktemp -d)
+xcrun swiftc -swift-version 5 -parse-as-library Source/CodexClient.swift Source/TalkStore.swift Tests/TalkOffline.swift -o "$dir/offline"
+"$dir/offline"
+./build.sh "$dir/preview" --talk-preview
+```
+
+These **optional live checks** use your Codex account and consume usage. Each creates its own read-only test thread in an empty temporary folder and requests archival of that thread only. The GUI check needs a logged-in Mac and never activates the microphone.
+
+```sh
+xcrun swiftc -swift-version 5 -parse-as-library Source/CodexClient.swift Source/TalkStore.swift Tests/TalkLive.swift -o "$dir/live"
+"$dir/live" --live
+./build.sh "$dir/ui" --talk-ui-test
+"$dir/ui/AgentHQ.app/Contents/MacOS/AgentHQ" --live
+```
 
 ## Credits
 
