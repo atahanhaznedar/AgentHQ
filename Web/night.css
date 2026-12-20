@@ -1,0 +1,303 @@
+/* The window, controls and cards share a cool black palette. The office itself
+   has its own lighting, with warmer labels to match the desk lamps. */
+:root[data-theme='night'] {
+  color-scheme: dark;
+  --bg: #050608;
+  --bar-bg: #0b0c0f;
+  --panel: #101216;
+  --raised: #181b21;
+  --hover: #242831;
+  --border: #2b3038;
+  --rule: #272b32;
+  --ink: #f5f6f9;
+  --copy: #cdd3de;
+  --secondary: #a7b0be;
+  --green: #6de6bd;
+  --accent: #56dab0;
+  --mint: #12362d;
+  --working: #43da9d;
+  --collaborating: #bb9aff;
+  --blocked: #ff887f;
+  --idle: #a2adbf;
+  --amber: #ffcb82;
+  --amber-bg: #372b1c;
+  --blue: #92beff;
+  --blue-bg: #182a43;
+  --purple: #c3a9ff;
+  --purple-bg: #2c2241;
+  --shadow: 0 12px 40px #0009, 0 2px 6px #0004;
+  scrollbar-color: #49505d transparent;
+}
+:root[data-theme='night'] ::selection {
+  color: #071712;
+  background: #89ebce;
+}
+:root[data-theme='night'] .command {
+  background: var(--bar-bg);
+}
+:root[data-theme='night'] .card {
+  background: var(--panel);
+  box-shadow: 0 4px 14px #0003;
+}
+:root[data-theme='night'] .expanded main,
+:root[data-theme='night'] .viewport {
+  background: var(--bg);
+}
+:root[data-theme='night'] .scene.split::before {
+  background-image: url(assets/office-night.webp);
+}
+:root[data-theme='night'] .stat:nth-child(1) .stat-icon {
+  color: var(--blue);
+  background: var(--blue-bg);
+}
+:root[data-theme='night'] .stat:nth-child(2) .stat-icon {
+  color: var(--green);
+  background: var(--mint);
+}
+:root[data-theme='night'] .stat:nth-child(3) .stat-icon {
+  color: var(--amber);
+  background: var(--amber-bg);
+}
+:root[data-theme='night'] .stat:nth-child(4) .stat-icon {
+  color: var(--purple);
+  background: var(--purple-bg);
+}
+@media (max-width: 1080px) {
+  :root[data-theme='night'] .stat:nth-child(3) b { color: var(--amber); }
+  :root[data-theme='night'] .stat:nth-child(4) b { color: var(--purple); }
+}
+
+/* Keyboard navigation, search and toolbar controls. */
+:root[data-theme='night'] :is(button:focus-visible, select:focus-visible, .pan:focus-visible, .picker:focus-within) {
+  outline-color: var(--green);
+}
+:root[data-theme='night'] .primary {
+  background: var(--accent);
+  color: #041d16;
+  box-shadow: inset 0 1px #ffffff38, 0 2px 6px #0004;
+}
+:root[data-theme='night'] .primary:not(:disabled):hover {
+  background: #85edc9;
+}
+:root[data-theme='night'] :is(.search, .picker, kbd, .zoom) {
+  background: var(--raised);
+  border-color: #393f4a;
+}
+:root[data-theme='night'] .search,
+:root[data-theme='night'] .search input::placeholder {
+  color: var(--secondary);
+}
+:root[data-theme='night'] .search:focus-within {
+  background: var(--panel);
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px #56dab027;
+}
+:root[data-theme='night'] .popup,
+:root[data-theme='night'] #no-results {
+  background: var(--raised);
+  border: 1px solid #383e4a;
+  box-shadow: var(--shadow);
+}
+:root[data-theme='night'] :is(.icon-btn, .picker, .result small, .filters button) {
+  color: var(--copy);
+}
+:root[data-theme='night'] .icon-btn:hover:not(:disabled),
+:root[data-theme='night'] :is(.picker, .filters button, .feed-item, .member):hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+:root[data-theme='night'] .picker.active,
+:root[data-theme='night'] #motion[aria-pressed='true'] {
+  background: var(--mint);
+  color: var(--green);
+  border-color: #30755f;
+}
+:root[data-theme='night'] #motion[aria-pressed='true']:hover {
+  background: #1d493d;
+}
+#theme {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  margin-right: 2px;
+  width: 92px;
+  font-weight: 650;
+  font-size: 13px;
+  color: #88510d;
+  background: #fff1d7;
+}
+#theme:hover { background: #ffe8bb; }
+#theme:focus-within { outline: 3px solid var(--green); outline-offset: 3px; }
+#theme select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+#theme span svg { width: 13px; height: 13px; }
+:root[data-theme='night'] #theme .sun,
+:root[data-theme='day'] #theme .moon { display: none; }
+@media (max-width: 1240px) {
+  #theme { width: 44px; gap: 2px; }
+  #lighting-label { display: none; }
+}
+:root[data-theme='night'] #theme {
+  background: var(--blue-bg);
+  color: var(--blue);
+}
+:root[data-theme='night'] #theme:hover {
+  background: #23395a;
+  color: #c4deff;
+}
+:root[data-theme='night'] #live {
+  background: var(--mint);
+  color: var(--green);
+}
+:root[data-theme='night'] #live::before {
+  background: var(--working);
+  box-shadow: 0 0 0 3px #43da9d18;
+}
+:root[data-theme='night'] .paused #live {
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+:root[data-theme='night'] .paused #live::before {
+  background: currentColor;
+  box-shadow: none;
+}
+:root[data-theme='night'] .unavailable #live {
+  background: #452321;
+  color: #ffa89f;
+}
+:root[data-theme='night'] #live:hover {
+  filter: brightness(1.17);
+}
+:root[data-theme='night'] :is(.count, .pager) {
+  color: var(--copy);
+  background: var(--hover);
+}
+:root[data-theme='night'] .pager .icon-btn:hover:not(:disabled) {
+  background: #363c49;
+}
+:root[data-theme='night'] .filters button[aria-pressed='true'] {
+  background: #30373f;
+  border-color: #596372;
+  color: white;
+}
+
+/* Keep labels readable above bright windows, monitors and dark flooring alike. */
+:root[data-theme='night'] .place {
+  background: #110f0ee6;
+  color: #fff0d4;
+  box-shadow: inset 0 0 0 1px #ffdb9c40, 0 2px 6px #0005;
+}
+:root[data-theme='night'] .tag {
+  background: #18181cfa;
+  color: #fff8ec;
+  border-color: #ffe5c156;
+  box-shadow: 0 3px 6px #0005, 0 6px 16px #0003;
+}
+:root[data-theme='night'] .tag::after {
+  border-right: 1px solid;
+  border-bottom: 1px solid;
+  border-color: inherit;
+}
+:root[data-theme='night'] .tag-line .dot {
+  box-shadow: 0 0 6px color-mix(in srgb, var(--status-color) 45%, transparent);
+}
+:root[data-theme='night'] :is(.tag-line small, .snippet) {
+  color: #e2dbd4;
+}
+:root[data-theme='night'] .context {
+  color: #eee5da;
+  border-color: #ffffff27;
+}
+:root[data-theme='night'] .agent:is(:hover, :focus-visible, .chosen) .tag {
+  background: #242329;
+  box-shadow: 0 0 0 2px var(--green), 0 4px 18px #000a;
+}
+:root[data-theme='night'] .agent[data-status='blocked'] .tag {
+  background: #341b1d;
+  border-color: var(--blocked);
+}
+:root[data-theme='night'] .agent[data-status='blocked'] .snippet,
+:root[data-theme='night'] .offline-note {
+  color: #ffafa8;
+}
+:root[data-theme='night'] .warning {
+  background: #ac2d29;
+  border-color: #ffe3dc;
+}
+:root[data-theme='night'] [data-status='stale'] {
+  --status-color: var(--amber);
+}
+
+/* Sidebar and agent directory. */
+:root[data-theme='night'] [data-project='dash'] {
+  --project: var(--purple);
+  --tint: var(--purple-bg);
+}
+:root[data-theme='night'] [data-project='api'] {
+  --project: var(--blue);
+  --tint: var(--blue-bg);
+}
+:root[data-theme='night'] [data-project='research'] {
+  --project: var(--amber);
+  --tint: var(--amber-bg);
+}
+:root[data-theme='night'] #project-list {
+  scrollbar-color: #49505d transparent;
+}
+:root[data-theme='night'] .avatar[data-agent] {
+  background: color-mix(in srgb, var(--bubble) 24%, var(--panel));
+}
+:root[data-theme='night'] .assigned button {
+  border-color: var(--panel);
+}
+:root[data-theme='night'] .assigned button:is(:hover, :focus-visible) {
+  border-color: var(--green);
+}
+:root[data-theme='night'] :is(.sync, .roster .subline, time, .session-label, .assignment .explain) {
+  color: var(--secondary);
+}
+:root[data-theme='night'] :is(.feed-item, .about p, .message, .event, .assignment p, .roster-detail p) {
+  color: var(--copy);
+}
+:root[data-theme='night'] .state {
+  background: color-mix(in srgb, var(--status-color) 15%, var(--panel));
+  color: color-mix(in srgb, var(--status-color) 68%, white);
+}
+
+/* Modal panels and system notices. */
+:root[data-theme='night'] dialog {
+  background: var(--panel);
+  box-shadow: 0 0 0 1px #373c45, var(--shadow);
+}
+:root[data-theme='night'] dialog::backdrop {
+  background: #010205ab;
+}
+:root[data-theme='night'] #drawer::backdrop {
+  background: #01020580;
+}
+:root[data-theme='night'] .dialog-heading {
+  background: var(--panel);
+}
+:root[data-theme='night'] .assignment {
+  background: var(--raised);
+}
+:root[data-theme='night'] :is(.roster-detail strong, #elapsed) {
+  color: var(--ink);
+}
+:root[data-theme='night'] #offline {
+  background: #502523;
+  color: #fff1ee;
+  box-shadow: 0 0 0 1px #ff887f66, var(--shadow);
+}
+:root[data-theme='night'] #toast {
+  background: #213731;
+  color: #effff7;
+  box-shadow: 0 0 0 1px #52756b, var(--shadow);
+}

@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en" data-theme="night">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src file:; style-src file: 'unsafe-inline'; font-src file:; img-src file:; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
+    <title>AgentHQ · Local Codex monitor</title>
+    <link rel="icon" href="assets/mark.svg" />
+    <link rel="stylesheet" href="styles.css" />
+    <script defer src="icons.js"></script>
+    <link rel="stylesheet" href="live.css" />
+    <link rel="stylesheet" href="actions.css" />
+    <link rel="stylesheet" href="motion.css" />
+    <link rel="stylesheet" href="night.css" />
+    <script defer src="actions.js"></script>
+    <script defer src="motion.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header class="command">
+      <div class="top">
+        <div class="brand">
+          <img src="assets/mark.svg" alt="" width="42" height="42" />Agent<span>HQ</span>
+        </div>
+        <div class="metrics" aria-label="Office totals"></div>
+        <div class="actions">
+          <div class="search">
+            <span data-icon="search"></span>
+            <input
+              type="search"
+              id="search"
+              autocomplete="off"
+              placeholder="Search agents or tasks…"
+              aria-label="Search agents or tasks"
+              aria-controls="matches"
+              aria-expanded="false"
+              role="combobox"
+              aria-autocomplete="list"
+            />
+            <kbd>⌘ K</kbd>
+            <button
+              type="button"
+              class="icon-btn"
+              id="clear"
+              hidden
+              aria-label="Clear search"
+              data-icon="x"
+            ></button>
+            <div class="popup" id="matches" role="listbox" aria-label="Matching agents" hidden></div>
+          </div>
+          <button id="new" class="primary"><span data-icon="list"></span>All agents</button>
+        </div>
+      </div>
+    </header>
+    <main>
+      <div role="alert" id="offline" hidden></div>
+      <section class="floor card" aria-label="Interactive office">
+        <div class="toolrow">
+          <div class="office-title">
+            <h1>Codex office</h1>
+            <button id="live" disabled>Connecting</button>
+          </div>
+          <div class="tools">
+            <label class="picker" for="project">
+              <span data-icon="layers"></span><span id="project-name">All threads</span
+              ><span data-icon="chevron-down"></span>
+              <select id="project" aria-label="Filter by Codex thread"></select>
+            </label>
+            <label class="icon-btn" id="theme">
+              <svg class="sun" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" />
+                <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/>
+              </svg>
+              <svg class="moon" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M20.7 14.4A9.2 9.2 0 0 1 9.6 3.3a9 9 0 1 0 11.1 11.1Z" />
+              </svg>
+              <span id="lighting-label" aria-hidden="true">Auto</span>
+              <span data-icon="chevron-down" aria-hidden="true"></span>
+              <select id="lighting" aria-label="Office lighting">
+                <option value="auto">Automatic · Day from 07:00 to 19:00</option>
+                <option value="day">Always Day</option>
+                <option value="night">Always Night</option>
+              </select>
+            </label>
+            <button type="button" class="icon-btn" id="motion" aria-pressed="true" aria-label="Office motion"
+                    title="Office motion">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="14" cy="4" r="2" fill="currentColor" stroke="none"/>
+                <path d="m5 13 2-4 5-2 2 4 4 2m-6-6-2 7 4 3 1 5m-5-8-2 5-4 2"/>
+              </svg>
+            </button>
+            <button
+              class="icon-btn"
+              id="labels"
+              aria-label="Hide task labels"
+              title="Hide task labels"
+              aria-pressed="true"
+              data-icon="tags"
+            ></button>
+            <button
+              class="icon-btn"
+              id="expand"
+              aria-label="Expand office"
+              title="Expand office"
+              data-icon="maximize"
+            ></button>
+            <button
+              class="icon-btn"
+              id="toggle"
+              aria-expanded="true"
+              aria-controls="overview"
+              aria-label="Hide thread sidebar"
+              title="Hide thread sidebar"
+              data-icon="panel-right-close"
+            ></button>
+          </div>
+        </div>
+        <div class="viewport">
+          <div
+            class="pan"
+            tabindex="0"
+            role="region"
+            aria-label="Office map. Use the arrow keys to pan and Tab to reach each agent."
+          >
+            <div class="scene">
+              <img
+                class="room day-room"
+                src="assets/office.webp"
+                fetchpriority="high"
+                alt="Codex desks and team table above the focus, review and lounge areas."
+                draggable="false"
+              />
+              <img class="room night-room" src="assets/office-night.webp" fetchpriority="high"
+                   draggable="false" alt="" />
+              <img class="extra-desk" src="assets/shared.webp" alt="" draggable="false" />
+              <div class="places" aria-hidden="true"></div>
+              <div class="agents"></div>
+            </div>
+          </div>
+          <div id="no-results">
+            <b id="empty">Connecting to local Codex…</b
+            ><button hidden class="link" id="reset">Clear filters</button>
+          </div>
+        </div>
+        <div class="floor-bottom">
+          <div class="filters" role="group" aria-label="Filter by status"></div>
+          <div class="pager" role="group" aria-label="Office floors" hidden>
+            <button
+              class="icon-btn"
+              id="prev"
+              title="Previous floor"
+              aria-label="Previous floor"
+              data-icon="arrow-right"
+            ></button>
+            <span id="page" aria-live="polite"></span>
+            <button
+              class="icon-btn"
+              id="next"
+              title="Next floor"
+              aria-label="Next floor"
+              data-icon="arrow-right"
+            ></button>
+          </div>
+          <div class="zoom" role="group" aria-label="Map zoom">
+            <button
+              class="icon-btn"
+              id="out"
+              data-icon="minus"
+              aria-label="Zoom out"
+              title="Zoom out"
+            ></button>
+            <button id="percent" title="Reset zoom" aria-label="Reset zoom">100%</button>
+            <button class="icon-btn" id="in" data-icon="plus" aria-label="Zoom in" title="Zoom in"></button>
+          </div>
+        </div>
+      </section>
+      <aside id="overview" aria-label="Threads and activity">
+        <section class="card projects">
+          <div class="heading">
+            <h2>Codex threads</h2>
+            <span class="count">0</span><button class="link" id="about">Read-only</button>
+          </div>
+          <div id="project-list"></div>
+          <div class="sync" id="sync">Checking local activity…</div>
+        </section>
+        <section class="card recent">
+          <div class="heading">
+            <h2>Activity feed</h2>
+            <button class="link" id="history">View all <span data-icon="arrow-right"></span></button>
+          </div>
+          <div id="feed"></div>
+        </section>
+      </aside>
+    </main>
+    <dialog id="drawer" aria-labelledby="inspector-name"></dialog>
+    <dialog id="modal" aria-labelledby="dialog-title"></dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>

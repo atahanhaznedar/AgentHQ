@@ -1,0 +1,62 @@
+#motion[aria-pressed="true"] { color:var(--green); background:var(--mint); }
+#motion[aria-pressed="false"] { opacity:.76; }
+#motion svg { width:20px; height:20px; }
+#motion svg { stroke-width:2.1; }
+/* The office sets the window height. Long thread lists scroll inside each card. */
+@media (min-width:1001px) {
+  #overview { contain:size; min-height:0; }
+}
+.tools .picker { min-width:0; max-width:clamp(146px, 22vw, 290px); }
+.tools .picker #project-name { min-width:0; white-space:nowrap; }
+@media (min-width:1001px) and (max-width:1160px) {
+  .tools .picker { max-width:174px; }
+}
+.agent { transition:opacity .2s; }
+.still .agent *, .hold-step *, body:has(dialog[open]) .agent * { animation-play-state:paused !important; }
+.still .agent * { animation:none !important; }
+.scene .agent.roaming {
+  --bot:7.7%;
+  z-index:4;
+  transition:none;
+}
+.agent.roaming:is(:hover, :focus-visible) { z-index:8; }
+.agent.roaming .robot { animation:none; }
+.agent.roaming .pose { clip-path:none; }
+.agent.roaming .robot::before { bottom:0; }
+.agent.walking .pose { display:none; }
+.agent.walking .robot::after {
+  content:'';
+  position:absolute;
+  inset:0;
+  background:var(--walk-cycle) 0% 50% / 800% 100% no-repeat;
+  animation:stride .56s steps(8, end) infinite;
+  filter:drop-shadow(0 3px 2px #28190b33);
+}
+.agent.walk-left .robot::after { transform:scaleX(-1); }
+@keyframes stride { to { background-position:114.2857143% 50%; } }
+.hold-step .robot::after, .paused .robot::after,
+body:has(dialog[open]) .agent .robot::after { animation-play-state:paused !important; }
+.scene .agent.roaming:not(:hover,:focus-visible,.chosen) .tag {
+  width:max-content;
+  max-width:10cqw;
+  min-width:0;
+  line-height:1.2;
+  bottom:98%;
+  font-size:clamp(10px,1.05cqw,15px);
+  padding:.33em .72em;
+  border-radius:.8em;
+}
+.agent.roaming:not(:hover,:focus-visible,.chosen) .tag .snippet { display:none; }
+.agent.roaming .tag-line { white-space:nowrap; }
+.agent.roaming .tag-line b { overflow:hidden; text-overflow:ellipsis; }
+.agent.roaming:hover .tag { max-width: 16cqw !important; }
+.agent.roaming.at-edge .tag { left:auto; right:-10%; translate:0; }
+.agent.roaming.at-edge .tag:after { left:auto; right:22%; }
+.agent.at-stop .pose { animation:look-around 1.55s ease-in-out; }
+@keyframes look-around { 30% { rotate:4deg; translate:0 -4%; } 54% { rotate:-3deg; } }
+.scene .place { transition:opacity .22s; }
+.scene.in-transit .place:nth-child(-n+2) { opacity:.28; }
+.scene .room { transition:opacity .45s; }
+:root[data-theme="night"] .day-room, :root:not([data-theme="night"]) .night-room { opacity:0; }
+:root[data-theme="night"] .agent .robot { filter:brightness(.91) saturate(.94) drop-shadow(0 3px 4px #130e2944); }
+:root[data-theme="night"] .agent.chosen .robot { filter:drop-shadow(0 0 7px #65ffd7bc); }

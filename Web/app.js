@@ -1,0 +1,1078 @@
+/* Read-only local Codex viewer. This UI has no agent command channel. */
+(() => {
+  'use strict';
+  let office = { agents: [], projects: [], events: [], now: Date.now() };
+  let phase = 'connecting',
+    paused = false,
+    floor = 0,
+    floorCount = 1,
+    request,
+    pendingAgent = '',
+    lastSync = 0;
+  let pageAgents = [],
+    dialogView = '',
+    lastNote = '';
+  const labels = {
+    all: 'All',
+    working: 'Working',
+    collaborating: 'Team',
+    blocked: 'Failed',
+    idle: 'Idle',
+    stale: 'Quiet',
+  };
+  const stateText = (a) =>
+    a.status === 'idle' ? a.turn : a.status === 'collaborating' ? 'Team active' : labels[a.status];
+  const skins = ['atlas', 'nova', 'byte', 'sage', 'milo', 'echo', 'quinn-ready', 'pip-ready'];
+  const skinMap = new Map();
+  function face(a) {
+    if (!skinMap.has(a.id)) skinMap.set(a.id, skins[skinMap.size % skins.length]);
+    return a.status === 'blocked' ? 'quinn' : skinMap.get(a.id);
+  }
+  const short = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
+  const esc = (value) =>
+    String(value).replace(
+      /[&<>"']/g,
+      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c],
+    );
+  const icon = (name) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + icons[name] + '</svg>';
+  const agent = (id) => office.agents.find((a) => a.id === id);
+  const project = (id) => office.projects.find((p) => p.id === id);
+  const active = (a) => a.status === 'working' || a.status === 'collaborating';
+  const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const motion = () => (reduced() ? 'instant' : 'smooth');
+  const pan = $('.pan'),
+    scene = $('.scene'),
+    input = $('#search'),
+    results = $('#matches');
+  const drawer = $('#drawer'),
+    modal = $('#modal');
+  let status = 'all',
+    query = '',
+    zoom = 1,
+    selection = -1,
+    highlighted = '',
+    inspector = '';
+  let projectFilter = '',
+    hiddenLabels = false,
+    expanded = false,
+    sidebar = true;
+  let toastTimer, focusTimer, lastActivity;
+  let baseWidth,
+    baseHeight,
+    split = false;
+  const movement = window.OfficeMotion.create(scene, $('#motion'), notify);
+  const lighting = $('#lighting');
+  function applyLighting() {
+    const { mode, night } = window.officeLighting;
+    const sceneName = night ? 'Night' : 'Day';
+    document.documentElement.dataset.theme = night ? 'night' : 'day';
+    lighting.value = mode;
+    $('#lighting-label').textContent = mode === 'auto' ? 'Auto' : sceneName;
+    lighting.title = mode === 'auto'
+      ? 'Automatic lighting · ' + sceneName + ' until ' + (night ? '07:00' : '19:00') + ' local time'
+      : 'Office lighting · Always ' + sceneName;
+    lighting.setAttribute('aria-label', 'Office lighting · ' + sceneName + ' now');
+    $('meta[name="theme-color"]').content = night ? '#0b0c0f' : '#ffffff';
+  }
+  applyLighting();
+  window.addEventListener('office-lighting', applyLighting);
+  lighting.onchange = async () => {
+    try {
+      await window.webkit.messageHandlers.office.postMessage(lighting.value);
+    } catch {
+      applyLighting();
+      notify('Couldn’t save office lighting');
+    }
+  };
+
+  function notify(message) {
+    const toast = $('#toast');
+    toast.textContent = message;
+    toast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove('show'), 2600);
+  }
+  function tool(selector, name, title) {
+    const b = $(selector);
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    b.innerHTML = icon(name);
+  }
+  const imagePath = (name) => 'assets/bots/' + name + '.webp';
+  function avatar(a) {
+    return (
+      '<span class="avatar" data-agent="' +
+      face(a).replace('-ready', '') +
+      '"><img alt="" src="' +
+      imagePath(face(a)) +
+      '"></span>'
+    );
+  }
+  const delayLabel = (time) => {
+    const s = Math.max(0, Math.floor((office.now - time) / 1000));
+    return s < 10
+      ? 'Now'
+      : s < 60
+        ? s + 's ago'
+        : s < 3600
+          ? Math.floor(s / 60) + 'm ago'
+          : Math.floor(s / 3600) + 'h ago';
+  };
+  const clock = (seconds) =>
+    [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+      .map((v) => String(v).padStart(2, '0'))
+      .join(':');
+  function timeTag(ms) {
+    return (
+      '<time datetime="' + new Date(ms).toISOString() + '" data-ms="' + ms + '">' + delayLabel(ms) + '</time>'
+    );
+  }
+
+  const zones = [
+    ['code-2', 'Workstations', 5.77, 6.17],
+    ['messages-square', 'Team table', 15.73, 6.2],
+    ['book-open', 'Focus', 3.24, 11.98],
+    ['shield-check', 'Review', 9.01, 11.98],
+    ['coffee', 'Lounge', 15.62, 11.98],
+  ];
+  const mapButton = (id) => $('.agent[data-id="' + id + '"]');
+  const members = (id) => office.agents.filter((a) => a.project === id);
+  const recent = (a) => a.status === 'idle' || a.status === 'stale';
+  const teamLabel = (a) => (a.lead ? 'Lead' : 'Subagent');
+  const stamp = (ms) =>
+    new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const symbol = (n) =>
+    '<span class="project-symbol" data-project="' +
+    ['dash', 'api', 'research'][n % 3] +
+    '">' +
+    icon(['layout-dashboard', 'square-terminal', 'folder'][n % 3]) +
+    '</span>';
+  function buildMap() {
+    $('.places').innerHTML = zones
+      .map(([mark, name]) => '<span class="place">' + icon(mark) + name + '</span>')
+      .join('');
+    const stats = [
+      ['bot', 'Agents'],
+      ['activity', 'Active now'],
+      ['layers', 'Subagents'],
+      ['folder', 'Threads'],
+    ];
+    $('.metrics').innerHTML = stats
+      .map(
+        ([mark, title]) =>
+          '<div class="stat"><span class="stat-icon">' +
+          icon(mark) +
+          '</span><div><b>–</b><small>' +
+          title +
+          '</small></div></div>',
+      )
+      .join('');
+    $('.filters').innerHTML = Object.entries(labels)
+      .map(
+        ([id, title]) =>
+          '<button data-status="' +
+          id +
+          '">' +
+          (id === 'all' ? '' : '<i class="dot"></i>') +
+          title +
+          ' <span class="number"></span></button>',
+      )
+      .join('');
+  }
+
+  // Retain a keyed DOM node per visible session so live updates preserve focus and animation.
+  function robot(a, index) {
+    let b = mapButton(a.id);
+    if (!b) {
+      b = document.createElement('button');
+      b.className = 'agent';
+      b.dataset.id = a.id;
+      b.style.setProperty('--offset', -(index * 1.03) + 's');
+      b.onclick = () => inspect(a.id);
+      b.onfocus = () => {
+        if (b.matches(':focus-visible')) centerOn(a.id);
+      };
+      $('.agents').appendChild(b);
+    }
+    const key = JSON.stringify([a.name, a.role, a.summary, a.task, a.status, a.turn, face(a)]);
+    b.classList.toggle('chosen', highlighted === a.id || inspector === a.id);
+    if (b.dataset.content === key) return b;
+    b.dataset.content = key;
+    b.dataset.status = a.status;
+    const poses = ['', '-type', '-alt']
+      .map(
+        (suffix, i) =>
+          '<img draggable="false" alt="" class="' +
+          ['base', 'typing', 'blink'][i] +
+          '" src="' +
+          imagePath(face(a) + suffix) +
+          '">',
+      )
+      .join('');
+    const badge = a.status === 'blocked' ? '<span class="warning" aria-hidden="true">!</span>' : '';
+    b.innerHTML = `<span class="robot"><span class="pose">${poses}</span></span>
+      <span class="tag" aria-hidden="true">
+        <span class="tag-line"><i class="dot"></i><b>${esc(a.name)}</b></span>
+        <span class="snippet">${esc(a.summary)}</span>
+        <span class="context">${esc(stateText(a))} · ${esc(a.lead ? 'Lead' : short(project(a.project)?.name || 'Subagent', 24))}</span>
+      </span>${badge}<span class="sr-only">${esc(a.name)} ${esc(a.task)}. ${esc(stateText(a))}.</span>`;
+    return b;
+  }
+
+  // Seven desk/table positions per floor, plus lounge seats for recent finishes.
+  function pagesFor(agents) {
+    const working = agents.filter((a) => !recent(a));
+    const lounge = agents.filter(recent);
+    const pages = [];
+    while (working.length || lounge.length) {
+      const onDuty = working.splice(0, 7);
+      const seated = lounge.splice(0, onDuty.length ? Math.min(2, 8 - onDuty.length) : 6);
+      pages.push([...onDuty, ...seated]);
+    }
+    return pages;
+  }
+  function positionMap() {
+    const move = (el, x, y) => {
+      const right = x > 11.57;
+      const left = split ? (right ? (x - 11.57) / 8.43 : x / 11.57) : x / 20;
+      const top = split ? (right ? (1.106 + y / 8.43) / 2.624 : y / 11.57 / 2.624) : y / 12.8;
+      el.style.left = 100 * left + '%';
+      el.style.top = 100 * top + '%';
+      el.classList.toggle('east', right);
+    };
+    $$('.place').forEach((el, i) => move(el, ...zones[i].slice(2)));
+    for (const b of $$('.agent')) if (!pageAgents.some((a) => a.id === b.dataset.id)) b.remove();
+    const available = pageAgents.filter((a) => !recent(a)),
+      lounge = pageAgents.filter(recent);
+    const places = new Map();
+    const slots = [
+      [2.24, 3.98],
+      [5.77, 3.98],
+      [9.3, 3.98],
+      [3.28, 9.49],
+      [9.02, 9.49],
+      [14.03, 4.12],
+      [17.42, 4.12],
+    ];
+    function put(a, i) {
+      if (a && !places.has(a.id) && slots[i]) {
+        places.set(a.id, slots[i]);
+        slots[i] = null;
+      }
+    }
+    put(
+      available.find((a) => a.status === 'blocked' || /\b(review|qa|test|tests)\b/i.test(a.role)),
+      4,
+    );
+    put(
+      available.find((a) => !places.has(a.id) && /research|review|analysis|audit/i.test(a.role)),
+      3,
+    );
+    const partners = available.filter((a) => a.status === 'collaborating' && !places.has(a.id));
+    const pair = partners.find((a) => partners.some((b) => a.id !== b.id && a.project === b.project));
+    if (pair) {
+      put(pair, 5);
+      put(
+        partners.find((b) => b.id !== pair.id && b.project === pair.project),
+        6,
+      );
+    }
+    for (const a of available) if (!places.has(a.id)) put(a, slots.findIndex(Boolean));
+    lounge.forEach((a, i) => {
+      const pos =
+        lounge.length === 1
+          ? [15.56, 9.15]
+          : lounge.length === 2
+            ? [14.16 + 2.96 * i, 9.15]
+            : [13.49 + (i % 3) * 2.39, (lounge.length <= 3 ? 9.18 : 8.57) + Math.floor(i / 3) * 1.98];
+      places.set(a.id, pos);
+    });
+    pageAgents.forEach((a, i) => {
+      const el = robot(a, i);
+      window.OfficeActions.update(el, a, icon);
+      el.classList.toggle('seated', !recent(a));
+      el.classList.toggle('compact', recent(a) && lounge.length >= 3);
+      el.classList.toggle('crowd', recent(a) && lounge.length >= 4);
+      movement.place(el, a, places.get(a.id), face(a), move, split);
+    });
+    movement.sync();
+  }
+  // Resize the map while keeping the same point under the center of the viewport.
+  function sizeMap() {
+    const w = $('.viewport').clientWidth;
+    if (!w) return;
+    const cx =
+      zoom === 1 ? 0.5 : pan.scrollWidth ? (pan.scrollLeft + pan.clientWidth / 2) / pan.scrollWidth : 0.5;
+    const cy =
+      zoom === 1 ? 0.5 : pan.scrollHeight ? (pan.scrollTop + pan.clientHeight / 2) / pan.scrollHeight : 0.5;
+    const previousSplit = split;
+    split = w < 681 && matchMedia('(max-width:722px)').matches;
+    if (previousSplit !== split) scene.classList.add('arranging');
+    const desired =
+      window.innerHeight -
+      $('.viewport').getBoundingClientRect().top -
+      window.scrollY -
+      $('.floor-bottom').offsetHeight -
+      parseFloat(getComputedStyle($('main')).marginBottom) -
+      2;
+    baseWidth = w;
+    baseHeight = Math.round(split ? w * 2.624 : Math.max(w * 0.551, Math.min(w * 0.706, desired)));
+    $('.viewport').style.height = baseHeight + 'px';
+    scene.classList.toggle('split', split);
+    scene.style.width = w * zoom + 'px';
+    scene.style.height = baseHeight * zoom + 'px';
+    pan.classList.toggle('movable', zoom > 1);
+    positionMap(true);
+    if (previousSplit !== split) {
+      // A breakpoint changes the floor projection instantly. Only work events animate.
+      void scene.offsetWidth;
+      scene.classList.remove('arranging');
+    }
+    pan.scrollLeft = zoom <= 1 || previousSplit !== split ? 0 : cx * pan.scrollWidth - w / 2;
+    pan.scrollTop = zoom <= 1 || previousSplit !== split ? 0 : cy * pan.scrollHeight - baseHeight / 2;
+    $('#percent').textContent = Math.round(zoom * 100) + '%';
+    $('#percent').setAttribute('aria-label', $('#percent').textContent + ' · Reset zoom');
+    $('#out').disabled = zoom === 1;
+    $('#in').disabled = zoom >= 2;
+  }
+  function centerOn(id) {
+    const el = mapButton(id);
+    if (!el) return;
+    if (zoom > 1)
+      pan.scrollTo({
+        left: el.offsetLeft - pan.clientWidth / 2,
+        top: el.offsetTop - pan.clientHeight / 2,
+        behavior: motion(),
+      });
+    const rect = el.getBoundingClientRect();
+    if (rect.top < 90 || rect.bottom > innerHeight || split) {
+      el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: motion() });
+    }
+  }
+  function highlight(id) {
+    clearTimeout(focusTimer);
+    highlighted = id;
+    applyFilters();
+    if (id) {
+      centerOn(id);
+      focusTimer = setTimeout(() => {
+        highlighted = '';
+        applyFilters();
+      }, 3700);
+    }
+  }
+  function matches(a) {
+    return (
+      !query ||
+      [a.name, a.role, a.summary, a.task, a.note, a.log[0]?.message, project(a.project)?.name, stateText(a)]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+        .includes(query)
+    );
+  }
+  // Search results can be navigated with the keyboard without moving focus out of the input.
+  function hideMatches() {
+    results.hidden = true;
+    input.setAttribute('aria-expanded', 'false');
+    input.removeAttribute('aria-activedescendant');
+    selection = -1;
+    $('#clear').hidden = !input.value;
+    $('kbd').hidden = !!input.value;
+  }
+  function search() {
+    hideMatches();
+    query = input.value.toLowerCase().trim();
+    if (query) {
+      status = 'all';
+      projectFilter = '';
+      highlighted = '';
+      const found = office.agents.filter(matches);
+      results.innerHTML =
+        found
+          .map(
+            (a) =>
+              '<button class="result" type="button" id="option-' +
+              a.id +
+              '" data-id="' +
+              a.id +
+              '" data-status="' +
+              a.status +
+              '" tabindex="-1" role="option" aria-selected="false">' +
+              avatar(a) +
+              '<span><strong>' +
+              esc(a.name) +
+              ' · ' +
+              esc(a.role) +
+              '</strong><small>' +
+              esc(a.summary) +
+              ' · ' +
+              esc(project(a.project)?.name || 'Idle') +
+              '</small></span><i class="dot"></i></button>',
+          )
+          .join('') || '<p class="empty">No agent or task found</p>';
+      results.hidden = false;
+      input.setAttribute('aria-expanded', 'true');
+    }
+    floor = 0;
+    applyFilters();
+  }
+  function chooseMatch(id) {
+    reset();
+    reveal(id);
+    inspect(id);
+  }
+  input.addEventListener('input', search);
+  input.addEventListener('focus', search);
+  input.addEventListener('keydown', (e) => {
+    const options = $$('.result');
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      reset();
+      input.blur();
+      return;
+    }
+    if (e.key === 'Tab') hideMatches();
+    if (!options.length || results.hidden) return;
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      chooseMatch(options[Math.max(selection, 0)].dataset.id);
+    }
+    if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
+      e.preventDefault();
+      selection =
+        (selection + (e.key === 'ArrowDown' ? 1 : selection < 0 ? 0 : -1) + options.length) % options.length;
+      options.forEach((b, i) => b.setAttribute('aria-selected', i === selection));
+      input.setAttribute('aria-activedescendant', options[selection].id);
+      options[selection].scrollIntoView({ block: 'nearest' });
+    }
+  });
+  results.onclick = (e) => {
+    const choice = e.target.closest('.result');
+    if (choice) chooseMatch(choice.dataset.id);
+  };
+  $('#clear').onclick = () => {
+    input.value = '';
+    search();
+    input.focus();
+  };
+  document.addEventListener('pointerdown', (e) => {
+    if (!e.target.closest('.search')) hideMatches();
+  });
+
+  // Native modal dialogs provide Escape, focus trapping and focus restoration.
+  function heading(title, id) {
+    return (
+      '<div class="dialog-heading"><h2 id="' +
+      id +
+      '">' +
+      esc(title) +
+      '</h2>' +
+      '<button class="icon-btn" data-close title="Close" aria-label="Close">' +
+      icon('x') +
+      '</button></div>'
+    );
+  }
+  function showDialog(title, body) {
+    modal.innerHTML = heading(title, 'dialog-title') + '<div class="dialog-body">' + body + '</div>';
+    modal.showModal();
+    modal.scrollTop = 0;
+  }
+  for (const dialog of [modal, drawer]) {
+    dialog.addEventListener('click', (event) => {
+      if (event.target.closest('[data-close]')) dialog.close();
+      if (event.target !== dialog) return;
+      const r = dialog.getBoundingClientRect();
+      if (
+        event.clientX < r.left ||
+        event.clientX > r.right ||
+        event.clientY < r.top ||
+        event.clientY > r.bottom
+      )
+        dialog.close();
+    });
+  }
+
+  function applyFilters() {
+    if (projectFilter && !project(projectFilter)) projectFilter = '';
+    const candidates = office.agents.filter(
+      (a) => matches(a) && (!projectFilter || a.project === projectFilter),
+    );
+    const pages = pagesFor(candidates.filter((a) => status === 'all' || a.status === status));
+    floorCount = pages.length;
+    const preferred = inspector || highlighted;
+    const followed = preferred ? pages.findIndex((row) => row.some((a) => a.id === preferred)) : -1;
+    floor = followed >= 0 ? followed : Math.max(0, Math.min(floor, floorCount - 1));
+    pageAgents = pages[floor] || [];
+    positionMap();
+    $('.pager').hidden = floorCount < 2;
+    const text = 'Floor ' + (floor + 1) + ' / ' + floorCount;
+    if ($('#page').textContent !== text) $('#page').textContent = text;
+    for (const b of $$('.filters button')) {
+      const value = b.dataset.status;
+      b.setAttribute('aria-pressed', status === value);
+      const count = candidates.filter((a) => value === 'all' || a.status === value).length;
+      $('.number', b).textContent = count;
+      b.hidden = ['stale', 'blocked'].includes(value) && !count && status !== value;
+    }
+    if ($('#project').value !== projectFilter) $('#project').value = projectFilter;
+    $('#project-name').textContent = project(projectFilter)?.name || 'All threads';
+    $('.picker').classList.toggle('active', !!projectFilter);
+    for (const b of $$('.project-btn')) b.setAttribute('aria-pressed', b.dataset.filter === projectFilter);
+    $('#no-results').hidden = pageAgents.length > 0;
+    $('#empty').textContent = office.agents.length
+      ? 'No matching agents'
+      : phase === 'offline'
+        ? 'Local connection unavailable'
+        : phase === 'connecting'
+          ? 'Connecting to local Codex…'
+          : 'No Codex activity in the last 15 minutes';
+    $('#reset').hidden = !office.agents.length;
+  }
+  function reset() {
+    query = projectFilter = input.value = highlighted = '';
+    status = 'all';
+    floor = 0;
+    hideMatches();
+    applyFilters();
+  }
+  function filterByProject(id) {
+    highlighted = '';
+    floor = 0;
+    hideMatches();
+    projectFilter = id;
+    applyFilters();
+    if (pageAgents[0]) centerOn(pageAgents[0].id);
+  }
+  function reveal(id) {
+    if (!agent(id)) return;
+    if (modal.open) modal.close();
+    highlight(id);
+    mapButton(id)?.focus({ preventScroll: true });
+  }
+  function locate(id) {
+    reset();
+    reveal(id);
+  }
+  function nextPage(step) {
+    if (floorCount < 2) return;
+    highlighted = '';
+    floor = (floor + step + floorCount) % floorCount;
+    applyFilters();
+    if (zoom > 1) pan.scrollTo({ left: 0, top: 0, behavior: motion() });
+  }
+  $('#next').onclick = () => nextPage(1);
+  $('#prev').onclick = () => nextPage(-1);
+
+  function activity(events) {
+    return (
+      events
+        .map((e) => {
+          const a = agent(e.agent);
+          if (!a) return '';
+          return `<button class="feed-item" data-inspect="${a.id}">${avatar(a)}<span><b>${esc(a.name)}</b> ${esc(e.message)}</span>${timeTag(e.time)}</button>`;
+        })
+        .join('') || '<p class="empty">Waiting for activity</p>'
+    );
+  }
+  function directory() {
+    return (
+      office.agents
+        .map(
+          (a) => `<button class="feed-item roster" data-inspect="${a.id}" data-status="${a.status}">
+      ${avatar(a)}<span><b>${esc(a.name)}</b> · ${esc(a.role)}<span class="subline">${esc(project(a.project).name)}</span>
+      <span class="subline">${esc(a.log[0]?.message || a.turn)} · ${timeTag(a.log[0]?.time || a.last)}</span></span>
+      <span class="state"><i class="dot"></i>${esc(stateText(a))}</span></button>`,
+        )
+        .join('') || '<p class="empty">No sessions in this window.</p>'
+    );
+  }
+  function replaceKeepingFocus(container, html) {
+    const activeButton = container.contains(document.activeElement) ? document.activeElement : null;
+    const id = activeButton?.dataset.inspect || activeButton?.dataset.locate || activeButton?.dataset.filter;
+    if (container.innerHTML === html) return;
+    container.innerHTML = html;
+    if (id)
+      $(
+        '[data-inspect="' + id + '"],[data-locate="' + id + '"],[data-filter="' + id + '"]',
+        container,
+      )?.focus({ preventScroll: true });
+  }
+  // Keep order stable while working agents record new events at different times.
+  const threadOrder = new Map();
+  function organize(snapshot) {
+    for (const thread of snapshot.projects)
+      if (!threadOrder.has(thread.id)) threadOrder.set(thread.id, threadOrder.size);
+    snapshot.projects.sort(
+      (a, b) => Number(!!b.active) - Number(!!a.active) || threadOrder.get(a.id) - threadOrder.get(b.id),
+    );
+    const known = new Set(snapshot.agents.map((a) => a.id));
+    for (const id of skinMap.keys()) if (!known.has(id)) skinMap.delete(id);
+    for (const occupants of pagesFor(snapshot.agents)) {
+      const used = new Set();
+      for (const a of occupants) {
+        let skin = skins[a.avatar] || skinMap.get(a.id);
+        if (!skin || used.has(skin)) skin = skins.find((s) => !used.has(s));
+        skinMap.set(a.id, skin);
+        used.add(skin);
+      }
+    }
+    return snapshot;
+  }
+  let teamSignature = '';
+  function overview() {
+    const values = [
+      office.agents.length,
+      office.agents.filter(active).length,
+      office.agents.filter((a) => !a.lead).length,
+      office.projects.length,
+    ];
+    $$('.stat b').forEach((b, i) => (b.textContent = values[i]));
+    $('.count').textContent = office.projects.length;
+    const signature = JSON.stringify([
+      office.projects.map((p) => [p.id, p.name, p.active, p.workspace]),
+      office.agents.map((a) => [a.id, a.name, a.project, a.status, face(a)]),
+    ]);
+    if (teamSignature !== signature) {
+      teamSignature = signature;
+      $('#project').innerHTML =
+        '<option value="">All threads</option>' +
+        office.projects.map((p) => '<option value="' + p.id + '">' + esc(p.name) + '</option>').join('');
+      replaceKeepingFocus(
+        $('#project-list'),
+        office.projects
+          .map((p, i) => {
+            const list = members(p.id);
+            const description = p.active
+              ? p.active + ' active'
+              : list.some((a) => a.status === 'blocked')
+                ? 'Failed'
+                : list.some((a) => a.status === 'stale')
+                  ? 'Quiet'
+                  : 'Idle';
+            return `<article class="project"><button class="project-btn" data-filter="${p.id}" title="${esc(p.name)}">
+          ${symbol(i)}<span>${esc(p.name)}</span></button>
+          <div class="assigned">${list.map((a) => `<button data-locate="${a.id}" title="Locate ${esc(a.name)} · ${esc(a.role)}" aria-label="Locate ${esc(a.name)} · ${esc(a.role)}">${avatar(a)}</button>`).join('')}
+          <small>${description}</small></div></article>`;
+          })
+          .join('') || '<p class="empty">Start a task in Codex to populate the office.</p>',
+      );
+    }
+    const activityKey = teamSignature + JSON.stringify(office.events);
+    if (lastActivity !== activityKey) {
+      lastActivity = activityKey;
+      replaceKeepingFocus($('#feed'), activity(office.events.slice(0, 12)));
+      if (modal.open && dialogView === 'history')
+        replaceKeepingFocus($('#all-events'), activity(office.events));
+    }
+    if (modal.open && dialogView === 'directory') {
+      const key = JSON.stringify([teamSignature, office.agents.map((a) => a.log[0])]);
+      if (lastNote !== key) {
+        lastNote = key;
+        replaceKeepingFocus($('#roster'), directory());
+      }
+    }
+    $$('time[data-ms]').forEach((t) => {
+      const label = delayLabel(+t.dataset.ms);
+      if (label !== t.textContent) t.textContent = label;
+    });
+  }
+  function inspect(id) {
+    if (!agent(id)) return;
+    if (modal.open) modal.close();
+    inspector = id;
+    highlight('');
+    centerOn(id);
+    updateDrawer();
+    if (!drawer.open) drawer.showModal();
+    drawer.scrollTop = 0;
+  }
+  function updateDrawer() {
+    if (!inspector) return;
+    const a = agent(inspector);
+    if (!a) {
+      if (drawer.dataset.key !== 'expired') {
+        drawer.dataset.key = 'expired';
+        drawer.innerHTML =
+          heading('Agent details', 'inspector-name') +
+          '<p class="dialog-body">This agent is no longer in the recent activity window.</p>';
+        $('[data-close]', drawer).focus();
+      }
+      return;
+    }
+    const p = project(a.project);
+    const lead = agent(a.project);
+    const team = members(a.project);
+    const key = JSON.stringify([
+      a.id,
+      a.role,
+      a.turn,
+      a.status,
+      a.note,
+      a.task,
+      a.log,
+      p.name,
+      phase,
+      paused,
+      lead?.note,
+      team.map((m) => [m.id, m.status, face(m)]),
+    ]);
+    if (drawer.dataset.key !== key) {
+      drawer.dataset.key = key;
+      const notice =
+        phase === 'offline'
+          ? 'Disconnected · showing last known state'
+          : paused
+            ? 'Display paused · Codex continues running'
+            : 'Local Codex · read-only';
+      const closed = a.status === 'idle' || a.status === 'blocked';
+      const title =
+        a.status === 'stale'
+          ? 'No update for five minutes. The turn may still be running.'
+          : a.status === 'collaborating'
+            ? 'Other agents are active in this thread.'
+            : a.status === 'blocked'
+              ? 'Codex recorded a failed turn. Check the original thread for details.'
+              : '';
+      const handoff = team.filter((b) => b.id !== a.id);
+      const html =
+        heading('Agent details', 'inspector-name') +
+        `<div class="dialog-body">
+        <div class="identity">${avatar(a)}<div><h2>${esc(a.name)}</h2><p>${esc(teamLabel(a))}</p></div>
+        <span class="state" data-status="${a.status}"><i class="dot"></i>${esc(stateText(a))}</span></div>
+        <div class="sync">${notice}</div>
+        <section class="assignment">
+          <h3>${symbol(office.projects.indexOf(p))}<span>${esc(p.name)}</span></h3>
+          ${p.workspace ? '<p>' + esc(p.workspace) + '</p>' : ''}
+          ${a.lead ? '' : '<div class="subheading">Assigned role</div><p>' + esc(a.role) + '</p>'}
+          <div class="roster-detail"><strong>Latest recorded step</strong>
+          <p>${esc(a.log[0]?.message ? a.log[0].message[0].toUpperCase() + a.log[0].message.slice(1) : a.turn)}</p></div>
+          ${title ? '<p class="explain">' + esc(title) + '</p>' : ''}
+          <div class="task-meta"><span>${icon('timer')}${closed ? 'Turn duration' : a.status === 'stale' ? 'Last known duration' : 'Current turn'}</span><b id="elapsed"></b></div>
+          <div class="task-meta">Last update ${timeTag(a.last)}</div>
+        </section>
+        ${lead?.note ? '<h3 class="subheading">' + (a.lead ? 'Latest public update' : 'Thread update from ' + esc(lead.name)) + '</h3><p class="message">' + esc(lead.note) + '</p>' : ''}
+        <h3 class="subheading">Recorded activity</h3>
+        <div class="timeline">${a.log
+          .slice(0, 6)
+          .map(
+            (e) =>
+              '<div class="event"><i class="dot"></i><span>' +
+              esc(e.message[0].toUpperCase() + e.message.slice(1)) +
+              '</span>' +
+              timeTag(e.time) +
+              '</div>',
+          )
+          .join('')}</div>
+        ${handoff.length ? '<h3 class="subheading">Same thread</h3>' + handoff.map((b) => `<button class="member" data-member="${b.id}">${avatar(b)}<span>${esc(b.name)} · ${esc(b.role)}</span>${icon('arrow-right')}</button>`).join('') : ''}
+        <p class="session-label">Session <code>${esc(a.id)}</code></p>
+      </div>`;
+      if (!drawer.open) drawer.innerHTML = html;
+      else {
+        const keep = document.activeElement.dataset.member,
+          top = drawer.scrollTop;
+        $('.dialog-body', drawer)?.remove();
+        drawer.insertAdjacentHTML('beforeend', html.slice(html.indexOf('<div class="dialog-body">')));
+        if (keep)
+          ($('[data-member="' + keep + '"]', drawer) || $('[data-close]', drawer)).focus({
+            preventScroll: true,
+          });
+        drawer.scrollTop = top;
+      }
+    }
+    if ($('#elapsed')) $('#elapsed').textContent = a.elapsed === null ? 'Unavailable' : clock(a.elapsed);
+  }
+  drawer.addEventListener('close', () => {
+    inspector = '';
+    drawer.dataset.key = '';
+    applyFilters();
+  });
+  drawer.addEventListener('click', (e) => {
+    const id = e.target.closest('[data-member]')?.dataset.member;
+    if (!id) return;
+    reset();
+    inspect(id);
+    $('[data-close]', drawer).focus({ preventScroll: true });
+  });
+  $('#new').onclick = () => {
+    dialogView = 'directory';
+    lastNote = '';
+    showDialog(
+      'All agents',
+      '<p class="message">Current and recently finished Codex turns on this Mac. Select an agent for details.</p><div id="roster">' +
+        directory() +
+        '</div>',
+    );
+  };
+  $('#history').onclick = () => {
+    dialogView = 'history';
+    showDialog('Activity feed', '<div id="all-events">' + activity(office.events) + '</div>');
+  };
+  $('#about').onclick = () => {
+    dialogView = 'about';
+    showDialog(
+      'Local Codex monitor',
+      `<section class="about">
+      <p>AgentHQ checks this Mac’s Codex records every two seconds. Pausing the dashboard leaves the menu bar and Codex running. Choose Quit AgentHQ to stop monitoring.</p>
+      <h3>Who’s here</h3><p>Each lead represents a conversation. Its short name uses the last four characters of its thread ID. Delegates use Codex nicknames and assignment labels. Select a thread to isolate the team.</p>
+      <h3>Reading the floor</h3><p>Working means one turn is in progress. Team means multiple turns are running in the same conversation. It does not imply a meeting. Failed marks a failed turn. Quiet means the last update was more than five minutes ago. Completed and interrupted turns move to the lounge.</p>
+      <p>Sessions leave the view after 15 minutes without updates. The displayed times and events reflect the latest turn. Robot colors and seating are visual aids. Codex does not report a completion percentage here.</p>
+      <h3>Office lighting</h3><p>Automatic follows your Mac’s local time. Day starts at 07:00 and night starts at 19:00, even while the display is paused. Use the sun or moon menu to keep the office in day or night mode.</p>
+      <h3>Office motion</h3><p>Walking routes are illustrative. Props reflect the latest recorded action, such as a file edit, search or team update. Use the walking icon to turn off animations while keeping live updates on.</p>
+      <h3>Updates</h3><p>AgentHQ checks GitHub Releases at launch and daily. An up arrow next to the agent count means an update is available. Use the gear in the menu bar panel to change this setting or check manually.</p>
+      <h3>Privacy</h3><p>AgentHQ reads local activity for this macOS user. The update request sends no Codex records. The app excludes full prompts, raw terminal output and internal reasoning.</p></section>`,
+    );
+  };
+  function showSidebar(value) {
+    sidebar = value;
+    $('#overview').hidden = !value || expanded;
+    $('#toggle').setAttribute('aria-expanded', !$('#overview').hidden);
+    tool(
+      '#toggle',
+      value ? 'panel-right-close' : 'panel-right-open',
+      value ? 'Hide thread sidebar' : 'Show thread sidebar',
+    );
+    sizeMap();
+  }
+  function expand() {
+    expanded = !expanded;
+    document.body.classList.toggle('expanded', expanded);
+    tool('#expand', expanded ? 'minimize' : 'maximize', expanded ? 'Exit expanded view' : 'Expand office');
+    showSidebar(sidebar);
+    window.scrollTo({ top: 0 });
+  }
+  $('#toggle').onclick = () => {
+    showSidebar(!sidebar);
+    if (matchMedia('(max-width:1000px)').matches) {
+      if (sidebar) $('#overview').scrollIntoView({ block: 'start', behavior: motion() });
+      else notify('Threads and activity hidden');
+    }
+  };
+  $('#expand').onclick = expand;
+  $('#labels').onclick = () => {
+    hiddenLabels = !hiddenLabels;
+    scene.classList.toggle('clean', hiddenLabels);
+    $('#labels').setAttribute('aria-pressed', !hiddenLabels);
+    tool('#labels', hiddenLabels ? 'eye' : 'tags', hiddenLabels ? 'Show task labels' : 'Hide task labels');
+  };
+  $('#project').onchange = (e) => filterByProject(e.target.value);
+  $('.filters').onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    status = b.dataset.status;
+    floor = 0;
+    highlight('');
+    const first = $('.agent:not(.dim)');
+    if (first && (zoom > 1 || split)) centerOn(first.dataset.id);
+  };
+  $('#project-list').onclick = (e) => {
+    const id = e.target.closest('[data-locate]')?.dataset.locate;
+    if (id) return locate(id);
+    const filter = e.target.closest('[data-filter]')?.dataset.filter;
+    if (filter) filterByProject(filter === projectFilter ? '' : filter);
+  };
+  document.addEventListener('click', (e) => {
+    const id = e.target.closest('[data-inspect]')?.dataset.inspect;
+    if (id) {
+      reset();
+      reveal(id);
+      inspect(id);
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (modal.open || drawer.open) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      if (expanded) expand();
+      input.focus();
+      input.select();
+    } else if (e.key === 'Escape' && e.target !== input) {
+      if (expanded) expand();
+      else reset();
+    }
+  });
+  $('#reset').onclick = reset;
+  $('#in').onclick = () => {
+    zoom = Math.min(2, zoom + 0.25);
+    sizeMap();
+  };
+  $('#out').onclick = () => {
+    zoom = Math.max(1, zoom - 0.25);
+    sizeMap();
+  };
+  $('#percent').onclick = () => {
+    zoom = 1;
+    sizeMap();
+  };
+  let drag;
+  pan.addEventListener('pointerdown', (e) => {
+    if (zoom === 1 || e.target.closest('button') || e.pointerType !== 'mouse' || e.button !== 0) return;
+    pan.setPointerCapture(e.pointerId);
+    pan.classList.add('dragging');
+    drag = [e.clientX + pan.scrollLeft, e.clientY + pan.scrollTop];
+  });
+  pan.addEventListener('pointermove', (e) => {
+    if (drag) pan.scrollTo(drag[0] - e.clientX, drag[1] - e.clientY);
+  });
+  pan.addEventListener('lostpointercapture', () => {
+    drag = null;
+    pan.classList.remove('dragging');
+  });
+  function connection() {
+    const button = $('#live'),
+      stopped = paused || phase !== 'live';
+    document.body.classList.toggle('paused', stopped);
+    movement.setPaused(stopped);
+    document.body.classList.toggle('unavailable', phase === 'offline');
+    const text = paused
+      ? 'Paused'
+      : phase === 'live'
+        ? 'Live'
+        : phase === 'offline'
+          ? 'Offline'
+          : 'Connecting';
+    const action = paused ? 'Resume display' : phase === 'offline' ? 'Retry connection' : 'Pause display';
+    button.title = action + ' · Monitoring only';
+    button.setAttribute('aria-label', text + ' · ' + action);
+    button.disabled = phase === 'connecting';
+    if (button.dataset.mode !== text) {
+      button.dataset.mode = text;
+      button.innerHTML = text + (phase === 'connecting' ? '' : '<i></i>' + icon(stopped ? 'play' : 'pause'));
+    }
+    $('#sync').textContent =
+      (paused ? 'Paused' : phase === 'live' ? 'This Mac · Updated' : 'Last sync') +
+      ' ' +
+      (lastSync ? stamp(lastSync) : 'pending');
+    $('#offline').hidden = phase !== 'offline';
+    if (phase === 'offline')
+      $('#offline').textContent = lastSync
+        ? 'Disconnected · Last update ' + stamp(lastSync) + ' · Retrying…'
+        : 'Waiting for local records. Sign in and start a Codex task on this Mac. Open the menu bar robot for setup help. AgentHQ retries automatically.';
+  }
+  function render() {
+    connection();
+    overview();
+    applyFilters();
+    updateDrawer();
+    if (!results.hidden && query && input === document.activeElement) {
+      const chosen = $('.result[aria-selected="true"]')?.dataset.id;
+      search();
+      if (chosen) {
+        const row = $('.result[data-id="' + chosen + '"]');
+        if (row) {
+          selection = $$('.result').indexOf(row);
+          row.setAttribute('aria-selected', 'true');
+          input.setAttribute('aria-activedescendant', row.id);
+        }
+      }
+    }
+  }
+
+  // Never synthesize progress or replace a missing source with the demo.
+  async function poll() {
+    if (paused || request) return;
+    const controller = new AbortController();
+    request = controller;
+    const timeout = setTimeout(() => controller.abort(), 6500);
+    try {
+      const data = await Promise.race([
+        window.webkit.messageHandlers.office.postMessage('snapshot'),
+        new Promise((_, reject) => {
+          controller.signal.addEventListener('abort', () => reject(Error('Read cancelled')), { once: true });
+        }),
+      ]);
+      if (
+        !Array.isArray(data.agents) ||
+        !Array.isArray(data.events) ||
+        !Array.isArray(data.projects) ||
+        !Number.isFinite(data.now) ||
+        !data.agents.every(
+          (a) => /^[a-zA-Z0-9_-]+$/.test(a.id) && data.projects.some((p) => p.id === a.project),
+        ) ||
+        !data.projects.every((p) => /^[a-zA-Z0-9_-]+$/.test(p.id))
+      )
+        throw Error('Unknown local data format');
+      if (!paused && !controller.signal.aborted) {
+        office = organize(data);
+        lastSync = data.now;
+        phase = 'live';
+      }
+    } catch {
+      if (!paused) phase = 'offline';
+    } finally {
+      clearTimeout(timeout);
+      request = null;
+      render();
+      if (pendingAgent && phase === 'live') openFromMenu();
+    }
+  }
+  $('#live').onclick = () => {
+    if (phase === 'offline') {
+      poll();
+      return;
+    }
+    paused = !paused;
+    if (paused) {
+      request?.abort();
+    } else {
+      phase = 'connecting';
+      poll();
+    }
+    connection();
+    updateDrawer();
+    notify(paused ? 'Dashboard paused · Menu bar stays live' : 'Refreshing local activity');
+  };
+  window.addEventListener('focus', () => {
+    if (!paused && !request) poll();
+  });
+  // The native monitor owns the refresh timer, even when the window is closed.
+  window.addEventListener('office-tick', poll);
+  function openFromMenu() {
+    const id = pendingAgent;
+    pendingAgent = '';
+    if (!agent(id)) {
+      notify('This agent has left the recent activity window.');
+      return;
+    }
+    if (expanded) expand();
+    reset();
+    inspect(id);
+  }
+  window.addEventListener('office-inspect', ({ detail }) => {
+    pendingAgent = detail;
+    if (paused) $('#live').click();
+    else if (!request && phase === 'live' && agent(detail)) openFromMenu();
+    else poll();
+  });
+  // The Mac menu sends only fixed navigation actions. Refresh preserves the display pause.
+  window.addEventListener('office-command', ({ detail }) => {
+    if (detail === 'refresh') {
+      if (paused) notify('Display paused · Resume to refresh');
+      else poll();
+      return;
+    }
+    if (drawer.open) drawer.close();
+    if (modal.open) modal.close();
+    if (expanded) expand();
+    if (detail === 'search') {
+      input.focus();
+      input.select();
+    } else if (['new', 'history', 'about'].includes(detail)) {
+      document.getElementById(detail).click();
+    }
+  });
+  $$('[data-icon]').forEach((el) => {
+    el.innerHTML = icon(el.dataset.icon);
+  });
+  if (!/Mac|iPhone|iPad/.test(navigator.platform)) $('kbd').textContent = 'Ctrl K';
+  buildMap();
+  sizeMap();
+  connection();
+  poll();
+  new ResizeObserver(() => {
+    if ($('.viewport').clientWidth !== baseWidth) sizeMap();
+  }).observe($('.viewport'));
+  window.addEventListener('resize', sizeMap);
+})();
