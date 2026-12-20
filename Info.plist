@@ -10,8 +10,21 @@
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>AgentHQ</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.4</string>
-  <key>CFBundleVersion</key><string>5</string>
+  <key>CFBundleShortVersionString</key><string>1.5</string>
+  <key>CFBundleVersion</key><string>6</string>
+  <key>SUFeedURL</key><string>https://github.com/atahanhaznedar/AgentHQ/releases/latest/download/appcast.xml</string>
+  <key>SUPublicEDKey</key><string>WIEGrK5GbnuEZKzw2qycip7hCQ4i2EaGgVMMdrRACw0=</string>
+  <key>SURequireSignedFeed</key><true/>
+  <key>SURequireFeedBundleIdentifier</key><true/>
+  <key>SUSignedFeedFailureExpirationInterval</key><integer>0</integer>
+  <key>SUVerifyUpdateBeforeExtraction</key><true/>
+  <key>SUAllowsKeyRotationBeforeExtraction</key><false/>
+  <key>SUAllowsPackageUpdates</key><false/>
+  <key>SUEnableAutomaticChecks</key><false/>
+  <key>SUAutomaticallyUpdate</key><false/>
+  <key>SUAllowsAutomaticUpdates</key><false/>
+  <key>SUShowReleaseNotes</key><false/>
+  <key>SUSendProfileInfo</key><false/>
   <key>LSUIElement</key><true/>
   <key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>

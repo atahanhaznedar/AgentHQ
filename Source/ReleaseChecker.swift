@@ -13,7 +13,11 @@ struct ReleaseChecker: Sendable {
 
     private static let repository = "atahanhaznedar/AgentHQ"
     private static let endpoint = URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
+    #if INSTALLER_TEST
+    static let releasesURL = URL(string: Bundle.main.object(forInfoDictionaryKey: "TestReleasesURL") as! String)!
+    #else
     static let releasesURL = URL(string: "https://github.com/\(repository)/releases")!
+    #endif
     static let installedVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Unknown"
 
     private static let anonymousSession: URLSession = {
@@ -95,7 +99,7 @@ struct ReleaseChecker: Sendable {
     }
 
     // Both 1.4 and 1.4.0 denote the same release. Compare 1.10 numerically against 1.9.
-    private static func components(_ version: String) -> [Int]? {
+    static func components(_ version: String) -> [Int]? {
         guard version.utf8.count <= 32 else { return nil }
         let parts = version.split(separator: ".", omittingEmptySubsequences: false)
         guard (2...3).contains(parts.count) else { return nil }

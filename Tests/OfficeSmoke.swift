@@ -36,6 +36,10 @@ enum OfficeSmoke {
                       current: @escaping () -> (LocalOffice?, NSWindow?)) {
         Task { @MainActor in
             let env = ProcessInfo.processInfo.environment
+            // App Nap can coalesce the short timers used by the simulated clock.
+            let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical],
+                                                                 reason: "AgentHQ interface tests")
+            defer { ProcessInfo.processInfo.endActivity(activity) }
             if env["TEST_MOTION"] == "1" {
                 UserDefaults.standard.removeObject(forKey: "OfficeStill")
             }
@@ -61,7 +65,7 @@ enum OfficeSmoke {
                 let count = menu.countText
                 menu.releases.setAutomatic(true)
                 try await pause(250)
-                precondition(menu.countText == count + " ↑" && menu.releases.notice == "Get v2.0")
+                precondition(menu.countText == count + " ↑" && menu.releases.notice == "Update & Restart · 2.0")
                 menu.releases.setAutomatic(false)
                 precondition(!UpdateMonitor().automatic)
                 menu.releases.check()
@@ -79,8 +83,14 @@ enum OfficeSmoke {
                 try await pause(150)
                 guard menu.model.detail?.id == selected, current().1 == nil else { exit(1) }
             }
+            let testingScenes = !offline && (env["TEST_THEME"] == "1" || env["TEST_PREVIEW"] != nil)
+            let savedScene = UserDefaults.standard.string(forKey: "OfficeScene")
+            if testingScenes { UserDefaults.standard.removeObject(forKey: "OfficeScene") }
+            func restoreScene() {
+                if testingScenes { UserDefaults.standard.set(savedScene, forKey: "OfficeScene") }
+            }
             menu.model.showDashboard?(selected)
-            guard let office = current().0, let window = current().1 else { exit(1) }
+            guard let office = current().0, let window = current().1 else { restoreScene(); exit(1) }
             func check(_ expression: String, _ description: String) async throws {
                 let value = try await office.view.evaluateJavaScript(expression)
                 guard value as? Bool == true else { throw Failure(message: description) }
@@ -88,6 +98,56 @@ enum OfficeSmoke {
             }
             func click(_ id: String) async throws {
                 _ = try await office.view.evaluateJavaScript("document.getElementById('\(id)').click(); true")
+            }
+            func sceneState(_ scene: String) -> String {
+                """
+                (() => {
+                    const loaded = (selector, file) => {
+                        const image = document.querySelector(selector);
+                        return image.complete && image.naturalWidth > 0 && image.src.endsWith('assets/' + file);
+                    };
+                    const titles = {office: 'Codex Office', nordic: 'Nordic Office', orbit: 'Orbit Station', garden: 'Kyoto Garden'};
+                    return !document.querySelector('#modal').open &&
+                        document.documentElement.dataset.scene === '\(scene)' &&
+                        document.querySelector('#scene-name').textContent.trim() === titles['\(scene)'] &&
+                        loaded('.room.day-room', '\(scene).webp') && loaded('.room.night-room', '\(scene)-night.webp');
+                })()
+                """
+            }
+            func openScenes() async throws {
+                try await click("scenery")
+                _ = try await office.view.callAsyncJavaScript("""
+                    await Promise.all([...document.querySelectorAll('#modal .scene-choice img')].map(img => img.decode()));
+                    return true;
+                    """, contentWorld: .page)
+                try await pause(400)
+                try await check("""
+                (() => {
+                    const buttons = [...document.querySelectorAll('#modal[open] button.scene-choice')];
+                    const scene = document.documentElement.dataset.scene;
+                    return buttons.map(b => b.dataset.scene).sort().join() === 'garden,nordic,office,orbit' &&
+                        buttons.every(b => b.getAttribute('aria-pressed') === String(b.dataset.scene === scene));
+                })()
+                """, "scene chooser and active option")
+            }
+            func selectScene(_ scene: String) async throws {
+                // Compare IDs inside WebKit. Never pass an agent identifier to the test log.
+                let signature = """
+                JSON.stringify([[...document.querySelectorAll('.agent')].map(b => b.dataset.id).sort(),
+                    document.querySelector('#lighting').value, document.documentElement.dataset.theme,
+                    document.querySelector('#live').dataset.mode])
+                """
+                _ = try await office.view.evaluateJavaScript("""
+                    window.beforeScene = \(signature);
+                    document.querySelector('#modal[open] .scene-choice[data-scene="\(scene)"]').click(); true
+                    """)
+                try await pause(600)
+                guard UserDefaults.standard.string(forKey: "OfficeScene") == scene else {
+                    throw Failure(message: "\(scene) scene preference")
+                }
+                try await check("""
+                    \(sceneState(scene)) && window.beforeScene === \(signature)
+                    """, "\(scene) artwork and title, closed chooser, unchanged agents, feed and lighting")
             }
             func chooseLighting(_ mode: String) async throws {
                 _ = try await office.view.evaluateJavaScript("""
@@ -130,6 +190,7 @@ enum OfficeSmoke {
                 } else {
                     try await waitFor("Live")
                     try await pause(300)
+                    if testingScenes { try await check(sceneState("office"), "default office scene") }
                     if selected != nil {
                         try await check("document.querySelector('#drawer').open", "menu to inspector navigation")
                         try await check("document.querySelector('#drawer').close(); true", "return to dashboard")
@@ -155,6 +216,17 @@ enum OfficeSmoke {
                         try await save("walk")
                         try await chooseLighting("day")
                         try await save("day")
+                        for scene in ["orbit", "nordic", "garden"] {
+                            try await openScenes()
+                            if scene == "orbit" { try await save("chooser") }
+                            try await selectScene(scene)
+                            try await save(scene + "-day")
+                            try await chooseLighting("night")
+                            try await save(scene + "-night")
+                            try await chooseLighting("day")
+                        }
+                        try await openScenes()
+                        try await selectScene("office")
                         try await chooseLighting("auto")
                     }
                     if env["TEST_MOTION"] == "1" { try await MotionSmoke.run(office: office) }
@@ -173,12 +245,23 @@ enum OfficeSmoke {
                         // Both transitions must fire on their own with the feed paused.
                         try await click("live")
                         try await waitFor("Paused")
+                        for scene in ["orbit", "office", "nordic", "garden"] {
+                            try await openScenes()
+                            try await selectScene(scene)
+                            try await verifyLighting("day", "auto")
+                        }
                         for (hour, target) in [(19, "night"), (7, "day")] {
                             jump(to: hour, secondsBefore: 1.2)
                             NotificationCenter.default.post(name: .NSSystemClockDidChange, object: nil)
                             try await pause(250)
                             try await verifyLighting(target == "night" ? "day" : "night", "auto")
-                            try await pause(1750)
+                            // Wait for the native alarm, then allow the 450 ms WebKit fade to finish.
+                            let expected: NSAppearance.Name = target == "night" ? .darkAqua : .aqua
+                            for _ in 0..<45 {
+                                if window.appearance?.name == expected && menu.panelAppearance == expected { break }
+                                try await pause(100)
+                            }
+                            try await pause(600)
                             try await verifyLighting(target, "auto")
                         }
                         try await waitFor("Paused")
@@ -191,7 +274,19 @@ enum OfficeSmoke {
                         for width in [740, 1001, 1030, 1150, 1220, 1366] {
                             window.setContentSize(NSSize(width: width, height: 790))
                             try await pause(160)
-                            try await check("document.querySelector('.tools').getBoundingClientRect().right <= document.querySelector('.toolrow').getBoundingClientRect().right + 1", "toolbar at \(width)")
+                            try await check("""
+                            (() => {
+                                const rect = selector => document.querySelector(selector).getBoundingClientRect();
+                                const row = rect('.toolrow');
+                                const apart = (a, b) => a.right <= b.left + 1 || b.right <= a.left + 1 ||
+                                    a.bottom <= b.top + 1 || b.bottom <= a.top + 1;
+                                const controls = [...document.querySelectorAll('.office-title > *, .tools > *')]
+                                    .map(item => item.getBoundingClientRect()).filter(r => r.width && r.height);
+                                return apart(rect('.office-title'), rect('.tools')) &&
+                                    controls.every((r, i) => r.left >= row.left - 1 && r.right <= row.right + 1 &&
+                                        controls.slice(0, i).every(other => apart(r, other)));
+                            })()
+                            """, "toolbar bounds and non-overlapping controls at \(width)")
                         }
                     }
                     try await check("Array.from(document.images).every(i => i.complete && i.naturalWidth > 0)", "bundled images")
@@ -250,11 +345,19 @@ enum OfficeSmoke {
                     guard try await reopened.view.evaluateJavaScript("document.documentElement.dataset.theme === 'day' && document.getElementById('lighting').value === 'auto'") as? Bool == true else {
                         throw Failure(message: "Automatic lighting after reopen")
                     }
+                    if !offline {
+                        guard try await reopened.view.evaluateJavaScript(sceneState("garden")) as? Bool == true else {
+                            throw Failure(message: "Saved garden scene after reopen")
+                        }
+                        print("Verified saved garden scene in automatic daylight after reopen.")
+                    }
                 }
+                restoreScene()
                 print("PASS. Monitoring survived window close and reopen.")
                 fflush(stdout)
                 NSApp.terminate(nil)
             } catch {
+                restoreScene()
                 if let failure = error as? Failure {
                     print("FAIL", failure.message)
                 } else {

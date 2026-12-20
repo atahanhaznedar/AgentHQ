@@ -146,6 +146,7 @@ final class AgentHQ: NSObject, NSApplicationDelegate, NSWindowDelegate {
         add(view, "Search Agents or Tasks", "k", .search)
         add(view, "All Agents", "1", .new)
         add(view, "Activity Feed", "2", .history)
+        add(view, "Choose Workspace…", "3", .scenery)
         view.addItem(.separator())
         add(view, "Refresh Activity", "r", .refresh)
         view.addItem(.separator())

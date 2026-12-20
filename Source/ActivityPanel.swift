@@ -29,6 +29,13 @@ struct ActivityPanel: View {
             Divider()
             footer
             Divider()
+            if let issue = releases.issue {
+                Label(issue, systemImage: "exclamationmark.triangle")
+                    .font(.system(size: 12, weight: .medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20).padding(.top, 8)
+            }
             releaseBar
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -205,22 +212,25 @@ struct ActivityPanel: View {
             Text("v\(ReleaseChecker.installedVersion)").foregroundStyle(.secondary)
             Spacer()
             Button {
-                if let url = releases.available { NSWorkspace.shared.open(url) }
+                if releases.available != nil { releases.install() }
                 else { releases.check() }
             } label: {
                 Label(releases.checking ? "Checking…" : releases.notice,
-                      systemImage: releases.available == nil ? "arrow.clockwise" : "arrow.up.right.circle.fill")
+                      systemImage: releases.available == nil ? "arrow.clockwise" : "arrow.down.circle.fill")
                     .fontWeight(.medium)
             }
             .buttonStyle(.plain)
-            .disabled(releases.checking)
+            .disabled(releases.checking || releases.installing)
             .foregroundStyle(accent)
-            .help(releases.available == nil ? "Check GitHub for updates" : "View the new release on GitHub")
+            .help(releases.available == nil ? "Check GitHub for updates" : "Install the signed update and restart AgentHQ")
             Menu {
-                Button("Check for Updates…") { releases.check() }.disabled(releases.checking)
+                Button("Check for Updates…") { releases.check() }.disabled(releases.checking || releases.installing)
                 Toggle("Check daily on GitHub", isOn: Binding(get: { releases.automatic },
                                                               set: { releases.setAutomatic($0) }))
                 Divider()
+                if let url = releases.available {
+                    Link("Release notes ↗", destination: url)
+                }
                 Link("All releases on GitHub ↗", destination: ReleaseChecker.releasesURL)
             } label: {
                 Image(systemName: "gearshape")

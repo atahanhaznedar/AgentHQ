@@ -44,7 +44,7 @@
   background: var(--bg);
 }
 :root[data-theme='night'] .scene.split::before {
-  background-image: url(assets/office-night.webp);
+  background-image: var(--room-night);
 }
 :root[data-theme='night'] .stat:nth-child(1) .stat-icon {
   color: var(--blue);

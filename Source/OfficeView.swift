@@ -2,7 +2,11 @@ import AppKit
 import WebKit
 import Combine
 
-/// The bundled dashboard can request one projection and change two appearance
+private enum OfficeScene: String {
+    case office, nordic, garden, orbit
+}
+
+/// The bundled dashboard can request one projection and change appearance
 /// preferences. It cannot specify paths, run SQL or send commands to Codex.
 @MainActor
 final class LocalOffice: NSObject, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
@@ -62,7 +66,9 @@ final class LocalOffice: NSObject, WKScriptMessageHandlerWithReply, WKNavigation
         lighting.refresh()
         applyLighting(lighting.state)
         let moving = !UserDefaults.standard.bool(forKey: "OfficeStill")
-        let js = lightingScript(lighting.state) + "\nwindow.officeMotion = \(moving);"
+        let saved = UserDefaults.standard.string(forKey: "OfficeScene") ?? ""
+        let scene = OfficeScene(rawValue: saved) ?? .office
+        let js = lightingScript(lighting.state) + "\nwindow.officeMotion = \(moving); window.officeScene = '\(scene.rawValue)';"
         let scripts = view.configuration.userContentController
         scripts.removeAllUserScripts()
         scripts.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -117,6 +123,11 @@ final class LocalOffice: NSObject, WKScriptMessageHandlerWithReply, WKNavigation
             UserDefaults.standard.set(command == "still", forKey: "OfficeStill")
             replyHandler(true, nil)
         default:
+            if let scene = OfficeScene(rawValue: command) {
+                UserDefaults.standard.set(scene.rawValue, forKey: "OfficeScene")
+                replyHandler(true, nil)
+                return
+            }
             guard let mode = LightingMode(rawValue: command) else {
                 replyHandler(nil, "Request unavailable")
                 return
@@ -133,7 +144,7 @@ final class LocalOffice: NSObject, WKScriptMessageHandlerWithReply, WKNavigation
                                  arguments: ["agentID": id], in: nil, in: .page, completionHandler: nil)
     }
 
-    enum Command: String { case search, new, history, refresh, about }
+    enum Command: String { case search, new, history, scenery, refresh, about }
 
     func send(_ command: Command) {
         let code = "window.dispatchEvent(new CustomEvent('office-command',{detail:'\(command.rawValue)'}))"

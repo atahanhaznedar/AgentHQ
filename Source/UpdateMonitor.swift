@@ -1,16 +1,20 @@
 import Combine
 import Foundation
 
-/// Separate from the activity monitor. Only the public release endpoint is queried.
+/// Release discovery never downloads or starts an installation.
 @MainActor
 final class UpdateMonitor: ObservableObject {
     typealias Lookup = () async -> ReleaseChecker.Result
     @Published private(set) var checking = false
+    @Published private(set) var installing = false
+    @Published private(set) var issue: String?
     @Published private(set) var notice = "Check for updates"
     @Published private(set) var available: URL?
     @Published private(set) var automatic: Bool
     private let defaults: UserDefaults
     private let lookup: Lookup
+    private var offeredVersion: String?
+    private let installer = UpdateInstaller()
     private var timer: Timer?
     private var task: Task<Void, Never>?
 
@@ -40,7 +44,7 @@ final class UpdateMonitor: ObservableObject {
     }
 
     func check() {
-        guard !checking else { return }
+        guard !checking, !installing else { return }
         checking = true
         task = Task { [weak self, lookup] in
             let result = await lookup()
@@ -50,13 +54,14 @@ final class UpdateMonitor: ObservableObject {
             // A temporary connection failure must not erase a known update.
             switch result {
             case .available(let version, let url):
-                self.notice = "Get v\(version)"
+                self.issue = nil
+                self.offeredVersion = version
+                self.notice = "Update & Restart · \(version)"
                 self.available = url
-            case .current:
-                self.notice = "Up to date"
-                self.available = nil
-            case .noRelease:
-                self.notice = "No public release"
+            case .current, .noRelease:
+                self.issue = nil
+                self.offeredVersion = nil
+                self.notice = result == .current ? "Up to date" : "No public release"
                 self.available = nil
             case .rateLimited, .offline, .unavailable:
                 guard self.available == nil else { return }
@@ -67,6 +72,20 @@ final class UpdateMonitor: ObservableObject {
                 }
             }
         }
+    }
+
+    func install() {
+        guard !checking, !installing, let version = offeredVersion else { return }
+        issue = nil
+        installing = true
+        notice = "Verifying update…"
+        installer.begin(version: version, progress: { [weak self] message in
+            self?.notice = message
+        }, failed: { [weak self] message in
+            self?.issue = message
+            self?.notice = "Retry & Restart · \(version)"
+            self?.installing = false
+        })
     }
 
     func stop() {

@@ -107,6 +107,7 @@ final class MenuBar: NSObject, NSPopoverDelegate {
     let releases = UpdateMonitor()
     #endif
     private var releaseUpdates: AnyCancellable?
+    private var issueUpdates: AnyCancellable?
     private var updates: AnyCancellable?
     private let lighting: OfficeLighting
     private var appearanceUpdates: AnyCancellable?
@@ -154,6 +155,10 @@ final class MenuBar: NSObject, NSPopoverDelegate {
         releaseUpdates = releases.$available.sink { [weak self] url in
             self?.setStatus(update: url != nil)
         }
+        issueUpdates = releases.$issue.receive(on: RunLoop.main).sink { [weak self] _ in
+            guard let self, self.isOpen else { return }
+            self.resize()
+        }
         #if !APP_TEST
         releases.start()
         #endif
@@ -189,7 +194,7 @@ final class MenuBar: NSObject, NSPopoverDelegate {
     private func resize() {
         let count = model.feed.active.count
         let rows = count == 0 ? (model.feed.offline ? 172 : 136) : min(6, count) * 70 + 12
-        let height = model.detail == nil ? 162 + rows : 496
+        let height = (model.detail == nil ? 162 + rows : 496) + (releases.issue == nil ? 0 : 40)
         let screen = item.button?.window?.screen ?? NSScreen.main
         let maxHeight = (screen?.visibleFrame.height ?? 700) - 30
         let size = NSSize(width: 398, height: min(CGFloat(height), maxHeight))
@@ -218,6 +223,7 @@ final class MenuBar: NSObject, NSPopoverDelegate {
     func stop() {
         releases.stop()
         releaseUpdates = nil
+        issueUpdates = nil
         updates = nil
         appearanceUpdates = nil
         close()

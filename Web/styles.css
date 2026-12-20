@@ -1875,7 +1875,7 @@ body:not(.expanded):has(#overview[hidden]) main {
     height: 57.85%;
     left: 0;
     bottom: 0;
-    background: url(assets/office.webp) right top/237.25% 100% no-repeat;
+    background: var(--room-day) right top/237.25% 100% no-repeat;
     z-index: 0;
   }
   .scene.split {

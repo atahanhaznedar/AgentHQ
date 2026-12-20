@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build a local Mac app with Apple's command line tools. No downloads required.
+# Build with Apple's command line tools and the pinned Sparkle release.
 set -euo pipefail
 src="$(cd "$(dirname "$0")" && pwd)"
 dest="${1:-$(mktemp -d "${TMPDIR:-/tmp}/AgentHQ.XXXXXXXX")}"
@@ -11,15 +11,27 @@ if [[ -e "$bundle" ]]; then
     exit 1
 fi
 
+for room in office nordic garden orbit; do
+    for suffix in "" "-night"; do
+        image="$src/Web/assets/$room$suffix.webp"
+        [[ -s "$image" ]] || { echo "Missing scene artwork: $image" >&2; exit 1; }
+    done
+done
+
+sparkle="$("$src/BuildTools/fetch-sparkle.sh")"
 # File-provider folders may add Finder metadata while the bundle is unsigned.
 stage="$(mktemp -d "${TMPDIR:-/tmp}/AgentHQ-build.XXXXXXXX")"
 contents="$stage/AgentHQ.app/Contents"
-mkdir -p "$contents/MacOS" "$contents/Resources"
+mkdir -p "$contents/MacOS" "$contents/Resources" "$contents/Frameworks"
 cp "$src/Info.plist" "$contents/Info.plist"
 cp "$src/AgentHQ.icns" "$contents/Resources/AgentHQ.icns"
 /usr/bin/ditto --noextattr --norsrc "$src/Web" "$contents/Resources/Web"
+# Keep the framework's symlinks, helpers, and nested code signatures intact.
+/usr/bin/ditto --noextattr --norsrc "$sparkle/Sparkle.framework" "$contents/Frameworks/Sparkle.framework"
+cp "$sparkle/LICENSE" "$contents/Resources/Sparkle-LICENSE.txt"
 
 flags=(-swift-version 5 -parse-as-library -target "$(uname -m)-apple-macosx13.0")
+flags+=(-F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker '@executable_path/../Frameworks')
 if [[ -n "${SWIFT_MODULECACHE_PATH:-}" ]]; then
     flags+=(-module-cache-path "$SWIFT_MODULECACHE_PATH")
 fi

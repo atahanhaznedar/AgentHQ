@@ -58,6 +58,9 @@ enum MotionSmoke {
         }
 
         if (pressed(motion)) {
+          // Hidden WebKit views and the search field intentionally suspend ambient trips.
+          if (!await until(() => !document.hidden, 10000)) return 'test window is occluded';
+          if (document.activeElement?.id === 'search') motion.focus({ preventScroll: true });
           // A CSS class alone is insufficient. Verify the hit target and its label both travel.
           const bot = await until(walk);
           if (!bot) return 'no automatic walk after opening the office';

@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="actions.css" />
     <link rel="stylesheet" href="motion.css" />
     <link rel="stylesheet" href="night.css" />
+    <link rel="stylesheet" href="scenes.css" />
     <script defer src="actions.js"></script>
     <script defer src="motion.js"></script>
     <script defer src="app.js"></script>
@@ -61,7 +62,9 @@
       <section class="floor card" aria-label="Interactive office">
         <div class="toolrow">
           <div class="office-title">
-            <h1>Codex office</h1>
+            <h1><button id="scenery" aria-haspopup="dialog" aria-controls="modal" title="Choose workspace (⌘3)">
+              <span id="scene-name">Codex Office</span><span data-icon="chevron-down"></span>
+            </button></h1>
             <button id="live" disabled>Connecting</button>
           </div>
           <div class="tools">
@@ -129,13 +132,13 @@
             <div class="scene">
               <img
                 class="room day-room"
-                src="assets/office.webp"
                 fetchpriority="high"
                 alt="Codex desks and team table above the focus, review and lounge areas."
                 draggable="false"
               />
-              <img class="room night-room" src="assets/office-night.webp" fetchpriority="high"
+              <img class="room night-room" fetchpriority="high"
                    draggable="false" alt="" />
+              <div class="atmosphere" aria-hidden="true"></div>
               <img class="extra-desk" src="assets/shared.webp" alt="" draggable="false" />
               <div class="places" aria-hidden="true"></div>
               <div class="agents"></div>

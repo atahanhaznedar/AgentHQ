@@ -63,6 +63,65 @@
     baseHeight,
     split = false;
   const movement = window.OfficeMotion.create(scene, $('#motion'), notify);
+  // Every set uses the same camera and walkable aisles. Only replace scenery,
+  // preserving agent elements, keyboard focus, filters, zoom and current trips.
+  const spaces = {
+    office: { name: 'Codex Office', detail: 'Maple desks and coffee breaks' },
+    nordic: { name: 'Nordic Office', detail: 'Pale oak and snowy peaks' },
+    garden: { name: 'Kyoto Garden', detail: 'Cherry blossoms and lanterns' },
+    orbit: { name: 'Orbit Station', detail: 'Earthrise and a starlit sky' },
+  };
+  const backgrounds = (key) => ['assets/' + key + '.webp', 'assets/' + key + '-night.webp'];
+  const scenery = $('#scenery');
+  function showSpace(key) {
+    const root = document.documentElement;
+    const [day, night] = backgrounds(key);
+    $('.day-room', scene).src = day;
+    $('.night-room', scene).src = night;
+    scene.style.setProperty('--room-day', 'url("' + day + '")');
+    scene.style.setProperty('--room-night', 'url("' + night + '")');
+    root.dataset.scene = key;
+    $('#scene-name').textContent = spaces[key].name;
+    scenery.setAttribute('aria-label', 'Choose workspace · ' + spaces[key].name);
+    $('.floor').setAttribute('aria-label', spaces[key].name);
+    $('.atmosphere').innerHTML = key === 'office' ? '' : '<i></i>'.repeat(6);
+  }
+  showSpace(Object.hasOwn(spaces, window.officeScene) ? window.officeScene : 'office');
+  scenery.onclick = () => {
+    dialogView = 'scenery';
+    const current = document.documentElement.dataset.scene;
+    const cards = Object.entries(spaces).map(([key, space]) => {
+      const [day, night] = backgrounds(key);
+      return `<button type="button" class="scene-choice" data-scene="${key}" aria-pressed="${current === key}">
+        <span class="space-preview"><img class="day-room" src="${day}" alt=""><img class="night-room" src="${night}" alt=""></span>
+        <span class="space-caption"><strong>${space.name}</strong><small>${space.detail}</small></span>
+        <span class="scene-check">${icon('check')}</span>
+      </button>`;
+    }).join('');
+    showDialog('Choose workspace', '<div class="space-list">' + cards + '</div>');
+    $('.scene-choice[aria-pressed=true]', modal).focus({ preventScroll: true });
+    const list = $('.space-list', modal);
+    list.onclick = async (e) => {
+      const choice = e.target.closest('.scene-choice');
+      if (!choice || list.hasAttribute('aria-busy')) return;
+      const key = choice.dataset.scene;
+      if (!Object.hasOwn(spaces, key)) return;
+      if (key === current) return modal.close();
+      list.setAttribute('aria-busy', 'true');
+      try {
+        await Promise.all($$('img', choice).map((img) => img.decode()));
+        if (!modal.open || !list.isConnected) return;
+        await window.webkit.messageHandlers.office.postMessage(key);
+        showSpace(key);
+        if (list.isConnected) modal.close();
+      } catch {
+        if (list.isConnected) modal.close();
+        notify('Couldn’t load workspace. Try again.');
+      } finally {
+        list.removeAttribute('aria-busy');
+      }
+    };
+  };
   const lighting = $('#lighting');
   function applyLighting() {
     const { mode, night } = window.officeLighting;
@@ -819,9 +878,10 @@
       <h3>Who’s here</h3><p>Each lead represents a conversation. Its short name uses the last four characters of its thread ID. Delegates use Codex nicknames and assignment labels. Select a thread to isolate the team.</p>
       <h3>Reading the floor</h3><p>Working means one turn is in progress. Team means multiple turns are running in the same conversation. It does not imply a meeting. Failed marks a failed turn. Quiet means the last update was more than five minutes ago. Completed and interrupted turns move to the lounge.</p>
       <p>Sessions leave the view after 15 minutes without updates. The displayed times and events reflect the latest turn. Robot colors and seating are visual aids. Codex does not report a completion percentage here.</p>
-      <h3>Office lighting</h3><p>Automatic follows your Mac’s local time. Day starts at 07:00 and night starts at 19:00, even while the display is paused. Use the sun or moon menu to keep the office in day or night mode.</p>
+      <h3>Workspaces</h3><p>Click the workspace name or press ⌘3 to choose Codex Office, Nordic Office, Kyoto Garden or Orbit Station. Your Mac remembers the selection. Agents, filters and activity stay in place.</p>
+      <h3>Lighting</h3><p>Automatic follows your Mac’s local time. Day starts at 07:00 and night starts at 19:00, even while the display is paused. Use the sun or moon menu to keep any workspace in day or night mode.</p>
       <h3>Office motion</h3><p>Walking routes are illustrative. Props reflect the latest recorded action, such as a file edit, search or team update. Use the walking icon to turn off animations while keeping live updates on.</p>
-      <h3>Updates</h3><p>AgentHQ checks GitHub Releases at launch and daily. An up arrow next to the agent count means an update is available. Use the gear in the menu bar panel to change this setting or check manually.</p>
+      <h3>Updates</h3><p>AgentHQ checks GitHub Releases at launch and daily. When ↑ appears next to the agent count, open the robot menu and choose <strong>Update &amp; Restart</strong>. AgentHQ verifies the signed update, installs it and returns to the menu bar. Codex keeps running. Use the gear for release notes, manual checks and daily check settings.</p>
       <h3>Privacy</h3><p>AgentHQ reads local activity for this macOS user. The update request sends no Codex records. The app excludes full prompts, raw terminal output and internal reasoning.</p></section>`,
     );
   };
@@ -1059,7 +1119,7 @@
     if (detail === 'search') {
       input.focus();
       input.select();
-    } else if (['new', 'history', 'about'].includes(detail)) {
+    } else if (['new', 'history', 'scenery', 'about'].includes(detail)) {
       document.getElementById(detail).click();
     }
   });
