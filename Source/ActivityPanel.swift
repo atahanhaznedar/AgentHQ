@@ -82,7 +82,7 @@ struct ActivityPanel: View {
                 ForEach(model.feed.active) { agent in
                     Button { model.select(agent.id) } label: {
                         HStack(spacing: 11) {
-                            RobotFace(agent: agent)
+                            CoworkerFace(agent: agent)
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(spacing: 6) {
                                     Text(agent.name).font(.system(size: 13.5, weight: .semibold))
@@ -157,7 +157,7 @@ struct ActivityPanel: View {
                     .frame(width: 22, height: 30).contentShape(Rectangle())
             }
             .buttonStyle(.plain).help("Back to active agents").keyboardShortcut("[")
-            RobotFace(agent: agent)
+            CoworkerFace(agent: agent)
             VStack(alignment: .leading, spacing: 2) {
                 Text(agent.name).font(.system(size: 15, weight: .bold)).lineLimit(1)
                 Text(agent.role).foregroundStyle(.secondary).lineLimit(1)
@@ -286,20 +286,20 @@ private struct RowHighlight: ButtonStyle {
     }
 }
 
-private struct RobotFace: View {
+@MainActor
+private struct CoworkerFace: View {
     let agent: MenuAgent
-    private static let icons = ["atlas", "nova", "byte", "sage", "milo", "echo", "quinn-ready", "pip-ready"]
-        .map { name -> NSImage? in
-            guard let url = Bundle.main.url(forResource: name, withExtension: "webp", subdirectory: "Web/assets/bots")
-            else { return nil }
-            return NSImage(contentsOf: url)
-        }
+    private static let icons = (0..<ActivityMonitor.coworkerCount).map { index -> NSImage? in
+        guard let url = Bundle.main.url(forResource: "\(index)-face", withExtension: "webp",
+                                        subdirectory: "Web/assets/people") else { return nil }
+        return NSImage(contentsOf: url)
+    }
 
     var body: some View {
         ZStack {
             Circle().fill(Color.secondary.opacity(0.12))
-            if let icon = Self.icons[agent.avatar] {
-                Image(nsImage: icon).resizable().scaledToFit().frame(width: 47, height: 47).offset(y: 5)
+            if Self.icons.indices.contains(agent.avatar), let icon = Self.icons[agent.avatar] {
+                Image(nsImage: icon).resizable().interpolation(.high).scaledToFit()
             } else {
                 Image(systemName: "person.fill")
             }

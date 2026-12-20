@@ -1,9 +1,17 @@
-"""Classic night office."""
+"""Classic office. Set NIGHT=0 to render in daylight."""
 from miniature import *
 
-lamp('SUN',(-8,7,9),(0,0,0),0.25,'8193ff',.18)
-lamp('AREA',(2,-5,13),(9,-8,0),222,'7393ff',9)
-lamp('AREA',(17,-12,9),(10,-7,0),131,'659bff',10)
+night = os.getenv('NIGHT','1') == '1'
+if not night:
+    sky.inputs[0].default_value=(.85,.94,1,1)
+    sky.inputs[1].default_value=.68
+    lamp('SUN',(-8,7,9),(0,0,0),4.15,'ffedd1',.075)
+    lamp('AREA',(2,-5,13),(9,-8,0),1630,'fff2dd',9)
+    lamp('AREA',(17,-12,9),(10,-7,0),690,'fff4e9',9)
+else:
+    lamp('SUN',(-8,7,9),(0,0,0),0.25,'8193ff',.18)
+    lamp('AREA',(2,-5,13),(9,-8,0),222,'7393ff',9)
+    lamp('AREA',(17,-12,9),(10,-7,0),131,'659bff',10)
 def window(x,w):
     # open to a miniature skyline
     box(x,0,.49,w,.24,.98,cream)
@@ -40,7 +48,7 @@ def room():
             for k in range(3):
                 box(x-.24+j*.24,y-.32,h-3.1-k*.4,.116,.01,.217,'d4e5e9!',0)
         ball(x,1.6,.15,.65,.45,rf(.3,.9),ch(['a7ca75','95b96a','c5dc86','7ba772']))
-    for ob in set(sc.objects)-before: ob.hide_render=True
+    for ob in set(sc.objects)-before: ob.hide_render=night
     # back wall details
     shelf(.61,-.32,0,4,1)
     plant(.63,-.29,2.96,.5,'e88b5d')
@@ -77,8 +85,6 @@ partition(11.57,2.52,6.21)
 rug(15.85,depth(4.767),7.27,5.69,'99bfb2','cee1d6')
 for x in [14.03,17.42]:
     chair(x,depth(4.29,1.16),pine)
-for x,t in [(12.62,-1.34),(18.84,1.34)]:
-    chair(x,depth(5.22,1.16),teal,t)
 x,y=15.725,depth(4.985,1.16)
 table(x,y,5.31,2.22,1.16,'e9b483',walnut)
 plant(x,y+.017,1.16,.397,cream)
@@ -90,8 +96,8 @@ for t in [-1,1]:
 # Lounge
 rug(15.96,depth(10.03),7.4,6.45,'dca26f','f5cf9f')
 couch(15.555,9.54)
-espresso(18.9,depth(8.186))
 plant(19.665,depth(11.624),0,1.42,ivory,True)
+behind = set(sc.objects)
 standinglamp(12.596,depth(9.136),2.788)
 # book stacks & plants at the midpoint. Open walkway at center.
 shelf(1.619,depth(8.676),0,2,3)
@@ -116,7 +122,12 @@ lowwall(11.902,8.282,12.332,1.354)
 # desk accessories
 plant(11.313,depth(11.928),0,.677,'df8f61')
 plant(12.604,depth(11.685),0,.811,ivory)
-plant(17.98,depth(6.94),0,.57,'f4b859')
+
+foreground(behind)
+if not night:
+    sc.render.filepath=os.getenv('DEST','office.webp')
+    render_room()
+    sys.exit(0)
 
 # Midnight-blue horizon, tiny lit windows and a crescent over the city.
 outside(10,1.3,8,35,6,glow('152755'))
@@ -162,7 +173,7 @@ for i in (1.15, 6.46, 10.58, 15.09, 19.24):
     pendant(i,.56,3.89)
 for x,v,side in [(2.24,4.38,1),(5.77,4.38,-1),(9.30,4.38,-1),(3.28,9.89,1),(9.02,9.89,-1)]:
     y=depth(v+.39,1.16)
-    lamp('AREA',(x+side*.77,y+.03,2.14),(x,y-.4,1.08),8,'72bfff',.94)
+    lamp('AREA',(x+side*.65,y-.435,1.91),(x,y+.6,1.22),8,'72bfff',.94)
 for x,v,size,power in [(2.5,4.32,2.7,66),(8.64,4,2.8,83),(15.65,4.89,3.5,131),
                        (2.9,9.76,2.5,86),(9.52,10.07,2.6,75),(16.49,10.54,2.25,69)]:
     y=depth(v,1.15)
@@ -174,8 +185,10 @@ def desk_light(x,y,z):
     cyl(x,y,z+.9,.344,.4,glow('ffc36f',2.45),.026,.218)
     cyl(x,y,z+1.103,.216,.031,'8b704b~',.014)
     lamp('AREA',(x,y,z+.67),(x,y-.4,z),14,'ffaf58',.45)
+behind = set(sc.objects)
 desk_light(1.09,depth(8.60),1.52)
 desk_light(10.876,depth(8.498),1.588)
+foreground(behind)
 lamp('AREA',(17.6,-1.7,2.94),(17.16,-.5,1.855),11,'ffad4b',2.0)
 lamp('AREA',(18.7,depth(8.18)-.83,2.38),(18.7,depth(8.18),1.55),6,'ffaf64',.57)
-bpy.ops.render.render(write_still=True)
+render_room()

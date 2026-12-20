@@ -67,9 +67,11 @@ final class LocalOffice: NSObject, WKScriptMessageHandlerWithReply, WKNavigation
         lighting.refresh()
         applyLighting(lighting.state)
         let moving = !UserDefaults.standard.bool(forKey: "OfficeStill")
+        let look = UserDefaults.standard.object(forKey: "ManagerLook") as? Int ?? 16
         let saved = UserDefaults.standard.string(forKey: "OfficeScene") ?? ""
         let scene = OfficeScene(rawValue: saved) ?? .office
-        let js = lightingScript(lighting.state) + "\nwindow.officeMotion = \(moving); window.officeScene = '\(scene.rawValue)';"
+        let js = lightingScript(lighting.state) +
+            "\nwindow.officeMotion = \(moving); window.officeScene = '\(scene.rawValue)'; window.managerLook = \(look);"
         let scripts = view.configuration.userContentController
         scripts.removeAllUserScripts()
         scripts.addUserScript(WKUserScript(source: js, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -124,6 +126,11 @@ final class LocalOffice: NSObject, WKScriptMessageHandlerWithReply, WKNavigation
             UserDefaults.standard.set(command == "still", forKey: "OfficeStill")
             replyHandler(true, nil)
         default:
+            if command.hasPrefix("look:"), let look = Int(command.dropFirst(5)), (0...16).contains(look) {
+                UserDefaults.standard.set(look, forKey: "ManagerLook")
+                replyHandler(true, nil)
+                return
+            }
             if command.hasPrefix("talk:") {
                 let id = String(command.dropFirst(5))
                 guard UUID(uuidString: id) != nil,

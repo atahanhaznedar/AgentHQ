@@ -211,7 +211,7 @@ def weave(x,v,w,d,field,stripe):
         cyl(px+.088,py+.114,.049,.223,.009,field,.003)
 
 for i,(x,v) in enumerate([(2.24,4.38),(5.77,4.38),(9.3,4.38),(3.28,9.89),(9.02,9.89)]):
-    w=3.27 if i<3 else 4.47
+    w=2.48 if i<3 else 4.47
     y=depth(v+.39,1.16)
     shell_seat(x,y+1.57,[fern,rust,fern,moss,rust][i])
     # Trestle desk with lip, privacy panel and matching wool desk blotter.
@@ -225,10 +225,9 @@ for i,(x,v) in enumerate([(2.24,4.38),(5.77,4.38),(9.3,4.38),(3.28,9.89),(9.02,9
     box(x,y-.64,.755,w-.99,.094,.468,fern if i in (0,2,4) else cream,.038)
     box(x+.115,y-.287,1.176,1.803,.867,.03,[moss,fern,moss,'c88961',fern][i],.014)
     side=[1,-1,-1,1,-1][i]
-    monitor(x+side*(1.09 if i<3 else 1.4),y+.355,1.164,-side*.67,['code','code','chart','chart','check'][i])
-    keyboard(x,y-.3,1.196)
+    workstation(x,y,1.196,side)
     mug(x-side*1.14,y-.42,1.16,[rust,ivory,ochre,ivory,rust][i])
-    pt=x-side*(1.135 if i<3 else 1.74)
+    pt=x-side*(.956 if i<3 else 1.74)
     if i in (1,3,4):
         cyl(pt,y+.272,1.204,.206,.078,brass)
         rod((pt,y+.272,1.23),(pt,y+.272,1.863),.032,brass)
@@ -238,15 +237,13 @@ for i,(x,v) in enumerate([(2.24,4.38),(5.77,4.38),(9.3,4.38),(3.28,9.89),(9.02,9
     if i>=3:
         stack(pt,y-.482,1.166,2,1.168)
         paper(x+side*1.68,y-.426,1.166,cream,-side*.22)
-    lamp('AREA',(x+side*.79,y+.056,2.14),(x,y-.4,1.08),6 if night else 1,'72bfff',.94)
+    lamp('AREA',(x+side*.65,y-.435,1.91),(x,y+.6,1.22),6 if night else 1,'72bfff',.94)
 
 # Meeting banquette with a softly rounded ash slab on two reeded drums.
 weave(15.85,4.785,7.37,5.63,'96ac99','e7debc')
 x,y=15.725,depth(4.985,1.16)
 for u in [14.03,17.42]:
     shell_seat(u,depth(4.29,1.16),rust)
-for u,rot in [(12.62,-1.34),(18.84,1.34)]:
-    shell_seat(u,depth(5.22,1.16),cream,rot)
 for i in [-1,1]:
     fluting(x+i*1.495,y,.05,.488,.978)
 for z,r,h,col in [(1.029,1.154,.128,teak),(1.105,1.166,.111,flax)]:
@@ -273,6 +270,7 @@ def credenza(x,y,w):
     for i in range(13):
         box(x+.099+i*(w*.5-.18)/12,y-.474,.926,.075,.142,.994,flax,.017)
     cyl(x-.232,y-.552,.993,.053,.092,brass,.012,rot=(pi/2,0,0))
+behind = set(sc.objects)
 for x,v in [(1.62,8.676),(10.292,8.516)]:
     y=depth(v)
     credenza(x,y,2.942)
@@ -290,10 +288,10 @@ for x in [6.031,11.964]:
         box(x,y+1.599-.226*i,.586,.215,.126,1.148,flax,.02)
     box(x,y,1.166,.242,3.415,.101,flax,.032)
 
+foreground(behind)
 weave(15.954,10.19,7.293,6.566,'e7dac1','af6a50')
 before=set(sc.objects)
 couch(15.555,9.54)
-espresso(18.9,depth(8.186))
 upholstery={'68977d':'984931','88b594':rust,'a1c6a6':'de8a65',oak:flax,honey:teak,
             orange:ivory,'f9d692':moss,pink:ivory,'fce6b6':fern,slate:fern,black:ink}
 for ob in set(sc.objects)-before:
@@ -301,6 +299,7 @@ for ob in set(sc.objects)-before:
     if col in upholstery:
         ob.material_slots[0].material=mat(upholstery[col])
 # Curved reading lamp, alternating stripes on a folded blanket.
+behind = set(sc.objects)
 x,y=12.586,depth(9.346)
 cyl(x,y,.108,.39,.166,moss,.043)
 rod((x,y,.126),(x,y,2.62),.041,brass)
@@ -308,6 +307,7 @@ for i in range(20):
     def arc(t):return x+.544-.544*cos(t),y,2.62+.544*sin(t)
     rod(arc(i*pi/20),arc((i+1)*pi/20),.034,brass)
 shade(x+1.088,y,2.59,.474,ivory)
+foreground(behind)
 y=depth(9.54,.86)
 for i in range(14):
     col=cream if i%7 not in (2,4) else moss
@@ -319,4 +319,4 @@ for x,v,size,power in [(2.27,4.38,2.58,57),(6.1,4.33,2.6,64),(9.27,4.36,2.9,63),
     lamp('AREA',(x-.4,y+.15,4.64),(x,y,.6),power*.68 if night else 8,'ffbe77',size).data.spread=radians(59)
 for m in bpy.data.materials:
     if m.name.startswith('After hours') or m.name.endswith('!'):m.cycles.emission_sampling='NONE'
-bpy.ops.render.render(write_still=True)
+render_room()

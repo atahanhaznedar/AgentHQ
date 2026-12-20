@@ -1,0 +1,223 @@
+/* Each row is an eight-frame loop rendered from the articulated 3D models. */
+.person {
+  position: absolute;
+  display: block;
+  width: 10.6%;
+  aspect-ratio: 4 / 5;
+  translate: -50% -50%;
+  isolation: isolate;
+  overflow: visible;
+  touch-action: pan-x pan-y;
+  transition: opacity .2s;
+}
+.person .figure, .meal-preview {
+  background-image: var(--sheet);
+  background-repeat: no-repeat;
+  background-size: 800% 800%;
+  background-position: 0 var(--row, 0%);
+}
+.person .figure {
+  position: absolute;
+  inset: 0;
+  animation: frames var(--period, 1.15s) steps(8,end) infinite var(--offset, 0s);
+  pointer-events: none;
+}
+@keyframes frames { to { background-position-x: 114.2857143%; } }
+.person[data-pose=quiet] .figure { animation: none; }
+.person[data-pose=stand] { --row: 14.285714%; --period: 3.2s; }
+.person.walking { --row: 28.571429%; --period: .68s; }
+.person[data-pose=left] .figure,
+.face-right:is([data-pose=work], [data-pose=quiet]) .figure { transform: scaleX(-1); }
+.person[data-pose=down] { --row: 42.857143%; }
+.person[data-pose=up] { --row: 57.142857%; }
+.person[data-pose=sip] { --row: 71.428571%; --period: 2.6s; }
+.person[data-pose=reach] { --row: 85.714286%; --period: 1.5s; }
+.person[data-pose=snack], .meal-preview { --row: 100%; --period: 2.6s; }
+.scene .person.roaming { width: 8.6%; translate: -50% -94%; z-index: 4; }
+.person.roaming:before {
+  content: '';
+  position: absolute;
+  height: 14%;
+  width: 67%;
+  left: 16.5%;
+  bottom: -1%;
+  background: radial-gradient(ellipse, #1a100c69, #311f0c00 70%);
+}
+/* The front shelves, plants, reading lamps and low table occlude feet.
+   The alpha pass uses the same camera as the complete room. */
+.foreground {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 5;
+}
+.monitors {
+  position: absolute;
+  left: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+.monitors.near { z-index: 7; }
+.split :is(.foreground, .monitors) { display: none; }
+.agent.front-desk:not(.roaming) { z-index: 6; }
+.scene .place { pointer-events: none; }
+.scene .place:nth-child(n+3) { z-index: 6; }
+.agent.seated:not(.roaming) { translate: -50% -42%; }
+.agent.seated:not(.roaming)::before {
+  content: '';
+  position: absolute;
+  left: 23%;
+  top: 66%;
+  width: 54%;
+  height: 10%;
+  background: radial-gradient(ellipse, #39211360, transparent 70%);
+}
+.agent.seated:not(.roaming) .figure { clip-path: inset(0 0 28%); }
+.agent.person:not(.roaming) .tag { bottom: 83%; }
+.agent:not(.roaming) .warning { right: 0; top: 28%; }
+.agent.compact:not(.roaming) { width: 9.5%; }
+.agent.compact:not(.roaming, :hover, :focus-visible) .tag {
+  width: 6.85cqw;
+  padding-inline: .5em;
+}
+.agent.compact .tag-line b { overflow: hidden; text-overflow: ellipsis; }
+:root[data-theme=night] .figure { filter: brightness(.92) saturate(.94) drop-shadow(0 3px 4px #130e2944); }
+.scene .person:is(:hover, :focus-visible) { z-index: 9; }
+.scene .agent.seated:not(.roaming):is(:hover, :focus-visible, .chosen, [data-talk]) { z-index: 1; }
+.scene .agent.seated.front-desk:not(.roaming) { z-index: 6; }
+.scene .person:focus-visible { outline: none; }
+.scene .person:focus-visible :is(.tag, #boss-status, .chat-bubble) {
+  outline: 3px solid var(--green);
+  outline-offset: 2px;
+}
+.scene .person:is(:hover, :focus-visible, .chosen, .met) .figure,
+.scene.select-person .agent .figure { filter: drop-shadow(0 0 3px #fff) drop-shadow(0 0 6px #00a688); }
+.paused .person *, .hold-step *, body:has(dialog[open]) .person * { animation-play-state: paused !important; }
+.still .person * { animation: none !important; }
+#boss-status {
+  position: absolute;
+  bottom: 95%;
+  left: 50%;
+  translate: -50%;
+  background: #222c3f;
+  border: 1.5px solid #ffd78a;
+  border-radius: 2em;
+  color: #fff3d4;
+  font-size: clamp(10px,1.15cqw,17px);
+  padding: .18em .82em;
+  font-weight: 800;
+  box-shadow: 0 2px 6px #28180f33;
+}
+#boss-status::before { content: '★'; color: #ffce76; margin-right: .4em; }
+#boss:not(.roaming) #boss-status { bottom: 83%; left: 21%; }
+#boss.at-edge #boss-status { left: auto; right: 0; translate: 0; }
+.scene.select-person #boss { pointer-events: none; opacity: .63; }
+#no-results { top: 23%; }
+.avatar img, #my-face { width: 100%; height: 100%; object-fit: contain; }
+.avatar img { position: absolute; inset: 0; }
+.avatar[data-agent] { --bubble: #d7ede8; background: var(--bubble); }
+.avatar:is([data-agent="1"],[data-agent="4"],[data-agent="7"],[data-agent="10"],[data-agent="13"]) { --bubble: #fae5cb; }
+.avatar:is([data-agent="2"],[data-agent="5"],[data-agent="8"],[data-agent="11"],[data-agent="14"]) { --bubble: #e5e3fc; }
+
+/* Shared floor coordinates keep the route underfoot at every zoom level. */
+.walkways {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 2px #37230e80);
+}
+#all-paths {
+  opacity: 0;
+  stroke: #f7fffd;
+  stroke-width: .075;
+  stroke-dasharray: .045 .17;
+}
+.show-paths #all-paths { opacity: .95; }
+.show-paths { cursor: crosshair; }
+#route-line { stroke: #fff4ad; stroke-width: .088; stroke-dasharray: .13 .13; }
+.scene.split .walkways, .floor:has(.scene.split) #paths { display: none; }
+.scene.split .person { width: 18%; }
+.scene.split .person.east { width: 24%; }
+.scene.split .person.roaming { width: 14%; }
+.scene.split .person.roaming.east { width: 19%; }
+.scene.split .agent.compact:not(.roaming, :hover, :focus-visible) .tag { width: 16cqw; }
+
+#walkbar, .visit-options {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+#walkbar { padding: 6px var(--pad); border-bottom: 1px solid var(--rule); }
+#walkbar button, .visit-options button {
+  min-height: 32px;
+  padding: 0 .75em;
+  gap: .48em;
+  font-size: 13px;
+  font-weight: 700;
+  border-radius: 9px;
+  color: var(--ink);
+  background: var(--raised,#f3f5f6);
+}
+#walkbar svg, .visit-options svg { width: 16px; height: 16px; stroke-width: 2.1; }
+#walkbar #appearance { padding-left: 4px; background: none; }
+#appearance svg { width: 13px; }
+#my-face { width: 27px; height: 27px; border-radius: 50%; background: #f5dfb8; }
+#walkbar #visit { color: var(--green); background: var(--mint); }
+#walkbar button:is(:hover,:focus-visible), .visit-options button:is(:hover,:focus-visible) { box-shadow: inset 0 0 0 1.5px var(--green); }
+#walkbar button[aria-pressed=true], #walkbar #visit[aria-pressed=true] { color: #fff; background: #08775e; }
+#walkbar #cancel-walk { width: 32px; }
+#walk-note {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--secondary);
+  text-align: right;
+}
+.visit-options { margin-top: 9px; }
+.visit-options button { flex: 1; min-height: 39px; }
+.portrait-list, .treats { display: grid; gap: 10px; margin: 18px 0; }
+.portrait-list { grid-template-columns: repeat(6,minmax(0,1fr)); }
+.portrait-list button, .treats button {
+  position: relative;
+  overflow: hidden;
+  border-radius: 15px;
+  background: var(--raised,#f4f6f7);
+  border: 2px solid transparent;
+}
+.portrait-list button { aspect-ratio: 1; }
+.portrait-list img { width: 96%; }
+.portrait-list button:is(:hover, [aria-pressed=true]), .treats button:hover { border-color: var(--green); background: var(--mint); }
+.portrait-list svg { display: none; }
+.portrait-list [aria-pressed=true] svg {
+  display: block;
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  background: #08775e;
+  color: white;
+  padding: 2px;
+  border-radius: 50%;
+}
+.bar-order { display: grid; gap: 9px; font-weight: 650; }
+#customer { background: var(--raised,#f4f6f7); border: 1px solid var(--border); padding: 9px; border-radius: 10px; }
+.treats { grid-template-columns: 1fr 1fr; }
+.treats button { flex-direction: column; white-space: normal; gap: 3px; padding: 10px 6px 16px; }
+.treats strong { font-size: 16px; }
+.treats small { color: var(--secondary); }
+.treats button span { width: 110px; height: 137.5px; margin-bottom: 5px; }
+.machine-preview { background: url(assets/cafe/counter.webp) center / contain no-repeat; }
+.meal-preview { background-position-x: 42.857143%; }
+@media (max-width: 680px) {
+  #walkbar { gap: 3px; flex-wrap: wrap; }
+  #walkbar button { padding: 0 6px; font-size: 12px; }
+  #walk-note { order: 2; flex-basis: 100%; text-align: center; }
+  #walk-note:empty { display: none; }
+  .portrait-list { grid-template-columns: repeat(4,minmax(0,1fr)); }
+}

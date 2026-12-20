@@ -205,37 +205,41 @@ def chair(x,y,color='597588',turn=0):
     for i in [-1,1]:
         box(*p(i*.61,0,.98),.115,.11,.45,slate,.015,turn)
         box(*p(i*.62,-.04,1.15),.145,.67,.097,color,.04,turn)
-def monitor(x,y,z,rot,screen='code'):
-    def p(l,d,h):return x+l*cos(rot)-d*sin(rot),y+d*cos(rot)+l*sin(rot),z+h
-    box(*p(0,0,.033),.66,.47,.06,slate,.03,rot)
-    box(*p(0,.03,.26),.125,.13,.46,slate,.012,rot)
-    box(*p(0,0,.85),1.39,.102,1.01,black,.048,rot)
-    box(*p(0,-.055,.865),1.269,.014,.85,'194363!',.006,rot)
-    box(*p(0,-.067,1.24),1.255,.008,.072,'394961',.001,rot)
-    for i in range(3):box(*p(-.557+i*.067,-.076,1.24),.036,.01,.036,[pink,yellow,jade][i]+'!',.003,rot)
-    if screen=='code':
-        box(*p(-.49,-.067,.834),.26,.008,.743,'2b4762',.001,rot)
-        for i in range(8):
-            box(*p(-.49,-.075,1.123-i*.074),.16,.009,.021,'5e90a8!',.001,rot)
-            m=-.28+[0,.09,.16,.12][i%4]
-            for j in range(3):
-                w=rf(.045,.224)
-                box(*p(m+w/2,-.073,1.122-i*.079),w,.01,.028,ch(['76ddae!','79cfea!','cb8ce7!','f0ab77!']),.001,rot);m+=w+.035
-    elif screen=='chart':
-        for i in range(7):
-            h=[.13,.21,.19,.32,.41,.38,.54][i]
-            box(*p(-.46+i*.152,-.071,.55+h/2),.097,.01,h,['6cccca!','809be4!'][i%2],.001,rot)
-    else:
-        for i in range(4):
-            box(*p(-.47,-.07,1.073-i*.154),.068,.011,.068,'f3896a!' if i==3 else '71d7b6!',.001,rot)
-            box(*p(-.045,-.07,1.073-i*.154),.62,.011,.035,'80b9dc!',.001,rot)
+def workstation(x,y,z,side):
+    """Screen normal points from the desk's front edge toward the chair."""
+    before=set(sc.objects)
+    # The chair is 1.57 units behind the desk centre. The camera looks at
+    # the rear shell, while the lit panel faces the seated colleague.
+    offset=.72
+    forward=.565
+    yaw=pi+side*math.atan2(offset,1.57+forward)
+    mx,my=x+side*offset,y-forward
+    def p(l,d,h):return mx+l*cos(yaw)-d*sin(yaw),my+d*cos(yaw)+l*sin(yaw),z+h
+    metal='8796a2~'
+    shell='495a68'
+    box(*p(0,.026,.034),.534,.336,.063,metal,.031,yaw)
+    box(*p(0,.105,.363),.121,.097,.625,metal,.021,yaw)
+    box(*p(0,0,.731),1.15,.095,.81,dark,.047,yaw)
+    box(*p(0,-.051,.742),1.082,.013,.721,'76bdeb!',.006,yaw)
+    box(*p(0,.044,.74),1.102,.08,.748,shell,.04,yaw)
+    # Cast back, stand hinge, ventilation slots and a tiny power light.
+    box(*p(0,.089,.581),.238,.057,.206,slate,.028,yaw)
+    box(*p(0,.126,.566),.134,.052,.203,metal,.02,yaw)
+    for i in range(-6,7):
+        box(*p(i*.056,.086,.968),.026,.008,.055,'293b47',.003,yaw)
+    box(*p(-.426,.086,.438),.073,.011,.021,'61efd8!',.004,yaw)
+    # A small inset in the rear shell.
+    box(*p(0,.086,.797),.124,.016,.076,'c5d0da~',.008,yaw)
+    foreground(before)
+    keyboard(x,y-.205,z)
+
 def keyboard(x,y,z):
     box(x,y,z+.04,.96,.371,.082,'495663',.038)
     for i in range(3):
         for j in range(11):
             box(x-.408+.082*j,y+.12-.078*i,z+.085,.07,.066,.025,'bdcdd2',.006)
     box(x,y-.11,z+.085,.41,.051,.025,cream,.008)
-    ball(x+.68,y,z+.072,.098,.175,.057,cream)
+    ball(x+.655,y+.115,z+.072,.098,.155,.057,cream)
 def table(x,y,w,d,h=1.16,col=oak,legs=ivory):
     box(x,y,h-.108,w,d,.19,honey,.06)
     box(x,y,h-.068,w+.017,d+.016,.135,col,.05)
@@ -243,7 +247,7 @@ def table(x,y,w,d,h=1.16,col=oak,legs=ivory):
         for v in [-1,1]:
             box(x+u*(w/2-.19),y+v*(d/2-.22),(h-.15)*.5,.15,.15,h-.15,legs,.03)
 def desk(x,v,i,wide=False):
-    w=4.47 if wide else 3.27
+    w=4.47 if wide else 2.48
     y=depth(v+.39,1.16)
     chair(x,y+1.57,['637c97','72678d','587582',teal,'7c8b93'][i])
     table(x,y,w,1.85,col='edc096' if not wide else 'efc697')
@@ -254,29 +258,27 @@ def desk(x,v,i,wide=False):
     for j in range(3):
         box(b,y-.864,.22+.304*j,.813,.073,.278,'eee5d9',.013)
         box(b,y-.92,.28+.304*j,.21,.043,.039,'867367')
-    dx=1.32 if wide else 1.082
-    monitor(x+a*dx,y+.355,1.16,-a*.67,['code','code','chart','chart','check'][i])
-    keyboard(x,y-.3,1.16)
+    workstation(x,y,1.16,a)
     if i==0:
-        plant(x-1.19,y+.175,1.16,.35,ivory)
+        plant(x-.94,y+.175,1.16,.35,ivory)
         mug(x-.93,y-.426,1.16,teal,1.13)
     if i==1:
-        mug(x+1.21,y-.18,1.16,pink)
-        paper(x+1.11,y+.43,1.16,ivory,.13)
+        mug(x+.99,y-.18,1.16,pink)
+        paper(x+.86,y+.43,1.16,ivory,.13)
     if i==2:
-        plant(x+1.23,y+.23,1.16,.395,'f2a149')
-        stack(x+1.10,y-.45,1.16,2,.97)
+        plant(x+.98,y+.23,1.16,.395,'f2a149')
+        stack(x+.89,y-.45,1.16,2,.97)
     if i==3:
         stack(x-1.66,y+.144,1.16,5,1.25)
         stack(x-1.11,y-.44,1.16,3,1)
-        paper(x+1.26,y-.49,1.16,ivory,.24)
+        paper(x+1.51,y+.42,1.16,ivory,.24)
         mug(x-.83,y+.22,1.16,teal)
         plant(x+1.95,y-.15,1.16,.34,pink)
     if i==4:
         paper(x+1.22,y-.4,1.16,ivory,-.2)
         mug(x+1.48,y+.08,1.16,orange)
         plant(x+1.885,y+.43,1.16,.43,ivory)
-        box(x-.96,y-.361,1.183,.296,.24,.05,yellow,.012,.19)
+        box(x-1.6,y-.361,1.183,.296,.24,.05,yellow,.012,.19)
     return y
 
 def partition(x,v1,v2,h=2.72):
@@ -300,6 +302,7 @@ def couch(x,v):
     for i in [-1,1]:
         box(x+2.172*i,y,1.107,.561,1.96,.882,main,.219)
         box(x+i*1.58,y-.15,1.442,.791,.404,.82,ch([orange,'f9d692',pink,'fce6b6']),.19,(-.22,i*.29,-i*.25))
+    behind = set(sc.objects)
     # low oval table with tray
     for i in [-1,1]:
         for j in [-1,1]:
@@ -309,22 +312,8 @@ def couch(x,v):
     stack(x+.507,y-2.45,.839,2,1.25)
     mug(x-.69,y-2.24,.84,ivory,1.32)
     plant(x+.099,y-2.019,.84,.42,'f6dcc0')
-def espresso(x,y):
-    # island with coffee machine, storage, cups
-    box(x,y,.75,1.79,.991,1.45,honey,.06)
-    box(x,y,1.5,1.89,1.046,.117,'f6e8d1')
-    for i in [-1,1]:
-        box(x+i*.436,y-.5,.82,.824,.072,1.26,oak,.026)
-        box(x+i*.134,y-.555,.982,.037,.086,.25,walnut)
-    box(x+.08,y+.204,2.127,1.234,.484,1.113,slate,.091)
-    box(x+.08,y-.04,2.562,1.282,.88,.406,black,.088)
-    for i in range(3):cyl(x-.226+.303*i,y-.49,2.57,.064,.031,[jade,orange,cream][i],rot=(pi/2,0,0))
-    box(x+.08,y-.04,1.65,1.244,.871,.143,black,.054)
-    cyl(x+.076,y-.232,2.286,.127,.212,'a2afb0~')
-    mug(x+.067,y-.259,1.732,ivory,1.23)
-    for t in [-.24,.075,.384]:
-        mug(x+t,y+.085,2.769,ch([ivory,cream]))
-    mug(x-.692,y-.313,1.565,'f9be71')
+    foreground(behind)
+
 def standinglamp(x,y,h):
     cyl(x,y,.109,.347,.129,'a78960~')
     rod((x,y,.156),(x,y,h),.042,'ac875e~')
@@ -371,3 +360,30 @@ def outside(x,screen_y,layer,w,h,color):
     obj=box(x,layer,z,w,.008,h,color,0,(-a,0,0))
     obj.visible_shadow=False
     return obj
+
+
+# For the WebKit layer above the walkways, render only the silhouettes of
+# objects which stand between the camera and the main aisle. This keeps the
+# original shadows and reflections from each lighting pass in the final view.
+_front = set()
+def foreground(behind):
+    _front.update(set(sc.objects) - behind)
+
+def render_room():
+    if os.getenv('MASK') == '1':
+        if not os.getenv('DEST'):
+            raise RuntimeError('Choose a separate DEST for the foreground mask')
+        sc.render.film_transparent = True
+        sc.render.image_settings.color_mode = 'RGBA'
+        sc.cycles.use_denoising = False
+        sc.cycles.samples = 4
+        sc.cycles.max_bounces = 0
+        white = glow('ffffff')
+        for ob in sc.objects:
+            if ob.type == 'CAMERA':
+                continue
+            if ob.type == 'MESH' and ob in _front:
+                ob.material_slots[0].material = white
+            else:
+                ob.hide_render = True
+    bpy.ops.render.render(write_still=True)

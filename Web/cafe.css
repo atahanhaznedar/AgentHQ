@@ -1,0 +1,100 @@
+/* The station occupies x=17.48…20, y=5.23…8.83 in the 20 × 12.8 map. */
+#cafe {
+  display: block;
+  position: absolute;
+  left: 87.4%;
+  top: 40.859375%;
+  width: 12.6%;
+  height: 28.125%;
+  font-size: clamp(10px, 1.1cqw, 21px);
+  border-radius: 12%;
+  user-select: none;
+  touch-action: manipulation;
+  isolation: isolate;
+}
+.scene.split #cafe {
+  left: 70.10676%;
+  top: 65.79281%;
+  width: 29.89324%;
+  height: 16.27463%;
+  font-size: clamp(10px, 2.45cqw, 20px);
+}
+#cafe:active { transform: none; }
+#cafe > * { position: absolute; pointer-events: none; }
+#cafe > img, #cafe .cafe-fx { inset: 0; width: 100%; height: 100%; }
+#cafe > img {
+  transition: opacity .45s;
+  filter: drop-shadow(-.15em .38em .38em #28140b44);
+  /* The sofa back and right arm occlude the bottom left of the cabinet. */
+  clip-path: polygon(0 0,100% 0,100% 100%,21% 100%,21% 96%,20% 93.5%,
+    18% 91.6%,16.3% 90.7%,16.3% 84%,15.6% 81.6%,14.5% 80%,13% 78.9%,
+    11.4% 78.1%,9.2% 77.4%,6.5% 77.2%,0 77.2%);
+}
+:root[data-theme=night] #cafe .cafe-day,
+:root:not([data-theme=night]) #cafe .cafe-night { opacity: 0; }
+#cafe .cafe-sign {
+  top: 79.9%;
+  left: 56%;
+  translate: -50% -50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .42em;
+  padding: 0 .63em 0 .74em;
+  min-height: 2.03em;
+  font-weight: 750;
+  line-height: 1;
+  background: #472618;
+  color: #fff7e2;
+  box-shadow: inset 0 0 0 1px #ffdd94cc, 0 2px 4px #3a170748;
+  border-radius: 999px;
+  transition: background .18s, transform .18s;
+}
+#cafe .cafe-sign svg { width: 1.22em; height: 1.22em; stroke-width: 2.3; color: #ffc97f; }
+#cafe .cafe-sign .cafe-menu { width: .89em; height: .89em; }
+#cafe:is(:hover, :focus-visible) .cafe-sign {
+  color: #fff;
+  background: #733517;
+  transform: translateY(-.1em) scale(1.05);
+}
+#cafe:not([data-phase=idle]) .cafe-sign {
+  background: #17473d;
+  padding-inline: .62em;
+}
+#cafe:not([data-phase=idle]) .cafe-menu { display: none; }
+@container (max-width: 800px) {
+  .scene:not(.split) #cafe:not([data-phase=idle]) svg:not(.cafe-fx) { display: none; }
+}
+#cafe .cafe-fx { stroke: none; }
+#cafe .cafe-fx g { display: none; }
+#cafe[data-phase=grind] .mill, #cafe[data-phase=brew] .espresso,
+#cafe:is([data-phase=brew],[data-phase=steam]) .crema,
+#cafe[data-phase=steam] .froth, #cafe[data-phase=ready] .served,
+#cafe[data-phase=granola] .oats { display: inline; }
+#cafe .foam, #cafe .mill, #cafe .crema, #cafe .vapour {
+  transform-origin: center;
+  transform-box: fill-box;
+}
+#cafe .mill { animation: mill .44s linear infinite; }
+#cafe .espresso .drops { animation: pull-shot .24s linear infinite; }
+#cafe[data-phase=brew] .crema { animation: espresso-fill 2.2s ease-out both; }
+#cafe .foam { animation: frothing .45s ease-out infinite; }
+#cafe .vapour { animation: vapour .8s ease-out infinite; }
+#cafe .vapour + .vapour { animation-delay: -.4s; }
+@keyframes mill { to { transform: rotate(360deg); } }
+@keyframes pull-shot { to { stroke-dashoffset: -14; } }
+@keyframes espresso-fill { from { transform: scale(.14); } }
+@keyframes frothing {
+  from { opacity: 1; transform: scale(.65); }
+  to { opacity: 0; transform: scale(1.55); }
+}
+@keyframes vapour {
+  0% { opacity: 0; transform: translate(0, 7px) scale(.5); }
+  24%, 53% { opacity: .88; }
+  100% { opacity: 0; transform: translate(-5px, -20px) scale(1.2); }
+}
+body:is(.paused,:has(dialog[open])) #cafe * { animation-play-state: paused; }
+.scene.still #cafe * { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  #cafe * { animation: none !important; transition: none !important; }
+}

@@ -434,7 +434,7 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.agent[data-talk] .robot { rotate: -5deg; scale: 1.04; }
+.agent[data-talk]:not(.roaming) .chat-bubble { bottom: 84%; }
 .agent[data-talk=approval] .chat-bubble { background: #97460a; }
 .agent[data-talk=offline] .chat-bubble { background: #9c3438; }
 .agent[data-talk=reply] .chat-bubble { font-size: clamp(10px,1.08cqw,14px); }

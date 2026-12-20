@@ -131,10 +131,9 @@ def habitat(x,y,z,q):
 for i,(x,v) in enumerate([(2.24,4.38),(5.77,4.38),(9.3,4.38),(3.28,9.89),(9.02,9.89)]):
     y=depth(v+.39,1.16)
     chair(x,y+1.57,marine)
-    platform(x,y,3.27 if i<3 else 4.47,1.85)
+    platform(x,y,2.48 if i<3 else 4.47,1.85)
     side=[1,-1,-1,1,-1][i]
-    monitor(x+side*(1.09 if i<3 else 1.4),y+.355,1.16,-side*.67,['code','code','chart','chart','check'][i])
-    keyboard(x,y-.3,1.16)
+    workstation(x,y,1.16,side)
     mug(x-side*1.03,y-.42,1.16,[tangerine,carbon,frost,marine,tangerine][i])
     habitat(x-side*1.1,y+.3,1.16,.41)
     if i>=3:
@@ -146,8 +145,6 @@ for i,(x,v) in enumerate([(2.24,4.38),(5.77,4.38),(9.3,4.38),(3.28,9.89),(9.02,9
 x,y=15.725,depth(4.985,1.16)
 for u in [14.03,17.42]:
     chair(u,depth(4.29,1.16),marine)
-for u,rot in [(12.62,-1.34),(18.84,1.34)]:
-    chair(u,depth(5.22,1.16),marine,rot)
 platform(x,y,5.31,2.22)
 cyl(x,y,1.214,.602,.1,carbon)
 cyl(x,y,1.271,.503,.03,ice)
@@ -170,6 +167,7 @@ def rack(x,v,w):
     box(x,y,1.473,w+.06,1.01,.108,steel,.044)
     return y
 
+behind = set(sc.objects)
 y=rack(1.63,8.57,3.1)
 for x in [.54,1.22,1.9,2.58]:
     habitat(x,y,1.54,.59)
@@ -190,12 +188,12 @@ for x in [5.96,11.87]:
 for x,v,q in [(.35,10.61,1.12),(5.91,9.31,1.07),(12.48,11.7,.92),(19.56,11.58,1.26),
               (19.49,3.1,1.19),(.3,3.1,1.14)]:
     habitat(x,depth(v),0,q)
+foreground(behind)
 panel(11.71,-.48,2.55,2.05)
 
 # Change the lounge upholstery and galley trim to match the station.
 before=set(sc.objects)
 couch(15.55,9.54)
-espresso(18.9,depth(8.186))
 upholstery={'68977d':carbon,'88b594':marine,'a1c6a6':'6f9ccd',oak:shell,honey:steel,walnut:carbon}
 for ob in set(sc.objects)-before:
     col=ob.material_slots[0].material.name
@@ -210,4 +208,4 @@ sc.cycles.diffuse_bounces = 2
 for m in bpy.data.materials:
     if m.name.startswith(('After hours', 'Atmosphere')):
         m.cycles.emission_sampling = 'NONE'
-bpy.ops.render.render(write_still=True)
+render_room()

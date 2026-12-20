@@ -8,7 +8,7 @@ struct MenuAgent: Identifiable {
     let lead: Bool
     let elapsed: Int?
     let steps: [Step]
-    var avatar: Int
+    let avatar: Int
 
     struct Step {
         let message: String
@@ -176,12 +176,7 @@ final class MenuBar: NSObject, NSPopoverDelegate {
     }
 
     private func apply(_ value: MenuSnapshot) {
-        var incoming = value
-        if let selected = model.detail,
-           let i = incoming.agents.firstIndex(where: { $0.id == selected.id }), !incoming.agents[i].active {
-            incoming.agents[i].avatar = selected.avatar
-        }
-        model.feed = incoming
+        model.feed = value
         if model.selected != nil && model.detail == nil { model.selected = nil }
         setStatus(update: releases.available != nil)
         if isOpen { resize() }

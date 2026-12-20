@@ -17,7 +17,11 @@
     <link rel="stylesheet" href="motion.css" />
     <link rel="stylesheet" href="night.css" />
     <link rel="stylesheet" href="scenes.css" />
+    <link rel="stylesheet" href="people.css" />
+    <link rel="stylesheet" href="cafe.css" />
     <script defer src="actions.js"></script>
+    <script defer src="paths.js"></script>
+    <script defer src="cafe.js"></script>
     <script defer src="motion.js"></script>
     <script defer src="app.js"></script>
   </head>
@@ -139,15 +143,35 @@
               <img class="room night-room" fetchpriority="high"
                    draggable="false" alt="" />
               <div class="atmosphere" aria-hidden="true"></div>
-              <img class="extra-desk" src="assets/shared.webp" alt="" draggable="false" />
+              <svg class="walkways" viewBox="0 0 20 12.8" preserveAspectRatio="none" aria-hidden="true">
+                <path id="all-paths"/><path id="route-line"/>
+              </svg>
               <div class="places" aria-hidden="true"></div>
+              <button type="button" id="cafe" aria-label="Coffee bar" aria-haspopup="dialog"></button>
               <div class="agents"></div>
+              <canvas class="foreground" width="1536" height="983" aria-hidden="true"></canvas>
+              <canvas class="monitors far" aria-hidden="true"></canvas>
+              <canvas class="monitors near" aria-hidden="true"></canvas>
+              <button type="button" id="boss" class="person roaming" aria-label="You · Visit a colleague">
+                <span class="figure" aria-hidden="true"></span>
+                <span id="boss-status">You</span>
+              </button>
             </div>
           </div>
           <div id="no-results">
             <b id="empty">Connecting to local Codex…</b
             ><button hidden class="link" id="reset">Clear filters</button>
           </div>
+        </div>
+        <div id="walkbar" role="group" aria-label="Office activities">
+          <button id="appearance" aria-haspopup="dialog" title="Choose your character"><img id="my-face" alt="">You <span data-icon="chevron-down"></span></button>
+          <button id="visit" aria-pressed="false"><span data-icon="messages-square"></span>Visit &amp; chat</button>
+          <button id="break" aria-haspopup="dialog"><span data-icon="coffee"></span>Café</button>
+          <span id="walk-note" role="status"></span>
+          <button id="cancel-walk" hidden aria-label="Cancel activity" title="Cancel activity (Esc)" data-icon="x"></button>
+          <button id="paths" aria-pressed="false" title="Show walkable paths">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M9 6h9a3 3 0 0 1 0 6H6a3 3 0 0 0 0 6h9"/></svg>Paths
+          </button>
         </div>
         <div class="floor-bottom">
           <div class="filters" role="group" aria-label="Filter by status"></div>

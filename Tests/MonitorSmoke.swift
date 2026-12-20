@@ -60,24 +60,51 @@ struct MonitorSmoke {
         wait { monitor.attempted }
         precondition(monitor.snapshot?["sequence"] as? Int == 5 && replies == 6)
         monitor.stop()
-        var iteration = 0
-        let colors = ActivityMonitor {
-            iteration += 1
-            let ids = iteration == 1 ? ["a", "b", "c"] : ["new", "a", "b", "c"]
-            return ["agents": ids.map { ["id": $0, "status": "working"] }]
-        }
-        func palette() -> [Int] {
-            let rows = colors.snapshot?["agents"] as? [[String: Any]] ?? []
-            return rows.compactMap { $0["avatar"] as? Int }
-        }
-        colors.start()
-        wait { palette().count == 3 }
-        let initial = palette()
-        colors.refresh()
-        wait { palette().count == 4 }
-        precondition(Set(palette()).count == 4 && Array(palette().dropFirst()) == initial)
-        colors.stop()
-        print("PASS. Existing avatar colors survived a new lead.")
         print("PASS. Shared reads, offline state, automatic recovery and restart.")
+
+        // All IDs deliberately prefer the same portrait. Existing workers keep
+        // their faces as new threads arrive and turns move between rooms.
+        func row(_ n: Int, _ status: String) -> [String: String] {
+            ["id": String(format: "01900000-0000-7000-8000-%010x0f", n), "status": status]
+        }
+        func faces(_ source: ActivityMonitor, _ count: Int) -> [Int] {
+            wait { (source.snapshot?["agents"] as? [[String: Any]])?.count == count }
+            let rows = source.snapshot?["agents"] as? [[String: Any]] ?? []
+            let portraits = rows.compactMap { $0["avatar"] as? Int }
+            precondition(portraits.count == count && portraits.allSatisfy((0..<16).contains))
+            return portraits
+        }
+        let small = [row(3, "working"), row(2, "collaborating"), row(1, "idle")]
+        let moved = [row(0, "working"), row(3, "blocked"), row(2, "idle"), row(1, "stale")]
+        var iteration = 0
+        let team = ActivityMonitor {
+            iteration += 1
+            return ["agents": iteration == 1 ? small : moved]
+        }
+        team.start()
+        let initial = faces(team, 3)
+        team.refresh()
+        let updated = faces(team, 4)
+        precondition(Set(updated).count == 4 && Array(updated.dropFirst()) == initial)
+        team.stop()
+        let reopened = ActivityMonitor { ["agents": Array(small.reversed())] }
+        reopened.start()
+        precondition(faces(reopened, 3) == Array(initial.reversed()))
+        reopened.stop()
+
+        let desks = (0..<13).map { row($0, $0 == 6 ? "blocked" : "working") }
+        let lounge = (13..<23).map { row($0, $0.isMultiple(of: 2) ? "idle" : "stale") }
+        let office = ActivityMonitor { ["agents": desks + Array(lounge.prefix(3))] }
+        office.start()
+        precondition(Set(faces(office, 16)).count == 16)
+        office.stop()
+        let crowded = ActivityMonitor { ["agents": desks + lounge] }
+        crowded.start()
+        let all = faces(crowded, 23)
+        for floor in [Array(0...6) + [13], Array(7...12) + [14, 15], [16, 17, 18], [19, 20, 21], [22]] {
+            precondition(Set(floor.map { all[$0] }).count == floor.count)
+        }
+        crowded.stop()
+        print("PASS. Distinct coworker portraits, team changes, restarts and multiple floors.")
     }
 }

@@ -23,11 +23,21 @@ AgentHQ independently monitors local Codex activity in read-only mode. Opening C
 
 The connection is scoped to the local data directory. Users sharing a macOS login can see activity in that directory. Cloud-only tasks and clients using different storage formats may be absent. No Terminal or local server is required to run the packaged app.
 
+## Walk around the office
+
+**AgentHQ 1.7** adds a manager with a gold star and 16 coworker designs. The manager is yours and stays outside the agent count. Your selection is saved on this Mac.
+
+1. Click **You** under the floor to choose your character. Turn on **Paths** and click a marked walkway to move. The same routes keep colleagues clear of desks and tables in all four workspaces.
+2. Click **Visit & chat**, then a colleague. You can also choose **Walk over & chat** in their details. Your character walks to their seat and opens the corresponding chat. **Esc** cancels the visit. Arrival never sends a message.
+3. Click the espresso machine or **Café**. Choose yourself or a colleague and select **Espresso** or **Granola**. The grinder, espresso pour, milk steam and breakfast are visual effects. Codex tasks continue during breaks.
+
+![The office manager using the espresso machine in AgentHQ](Docs/barista.png)
+
 ## Talk to an agent
 
 Chat is built into **AgentHQ 1.6**. If you have 1.5, open the robot menu, choose **Check for Updates** and click **Update & Restart**. The update keeps your office preferences. If you tried the separate Talk preview, quit it and use Chat from the main robot menu. Your Codex conversations stay in Codex. Set your preferred language and shortcut in AgentHQ.
 
-1. Choose **Chat** in the menu bar, press **⌘J** in the dashboard or select a robot and choose **Open chat**.
+1. Choose **Chat** in the menu bar, press **⌘J** in the dashboard or select a colleague and choose **Open chat**.
 2. Select a lead or use the compose button to start a Codex conversation in a folder you choose. Read the thread title before sending. Use **Earlier messages** for older history.
 3. Type or hold the microphone to dictate. Release it and edit the draft. **Send** or **⌘Return** sends the message. **Steer** adds instructions to the current turn owned by AgentHQ. **Stop task** requests interruption.
 4. Choose the sliders for English or Turkish, optional spoken replies and a global hold-to-talk shortcut. Choose a chat before using the shortcut. Grant macOS Microphone and Speech Recognition permissions when prompted, then hold again. Dictation stops on release, when the chat loses focus or after 45 seconds. Audio is never stored by AgentHQ. On-device recognition is preferred. If unavailable, online transcription via Apple needs an explicit opt-in. The keyboard works without speech permissions.
@@ -59,7 +69,7 @@ Click the workspace name at the top left of the floor or press **⌘3** to choos
 
 Open the **sun or moon menu** above the office to select **Always Day**, **Always Night** or **Automatic**. The app remembers your choice. The walking figure toggles office animations independently of your live data. macOS Reduce Motion takes precedence on launch.
 
-The illustrated walks follow paths between desks, the team table and coffee area. They do not create tasks or change agent state. Props represent the latest recorded action, such as a file edit, search, update or command. Select any moving robot to inspect the actual record. Pausing the dashboard freezes the view while the menu stays live.
+The small badges show the latest recorded action, such as a file edit, search, update or command. Click any colleague to inspect the actual record. Pausing the dashboard freezes the view while the menu stays live. With office motion off, visits skip the walk.
 
 ## Reading the number
 
@@ -77,7 +87,7 @@ A **0** means there are no active agents in the available records. A **–** mea
 | ⌘2 | Show the activity feed |
 | ⌘3 | Choose a workspace |
 | ⌘R | Request a fresh snapshot while live |
-| Esc | Close a panel or exit expanded view |
+| Esc | Close a panel, cancel an activity or exit expanded view |
 | ⌘W | Close the dashboard and continue monitoring |
 | ⌘Q | Quit AgentHQ |
 
@@ -90,7 +100,7 @@ A **0** means there are no active agents in the available records. A **–** mea
 - `Source/ActivityMonitor.swift` coordinates a single snapshot reader, refreshing after wake and clearing stale menu counts on failure. Pausing the dashboard leaves the menu live.
 - `Source/CodexFeed.swift` reads `state_5.sqlite` and `thread_history_1.sqlite` in read-only mode under `~/.codex` or the process’s `CODEX_HOME` directory. This internal Codex format can change. Sessions unavailable on this Mac are outside its scope.
 - `Source/OfficeView.swift` loads the bundled office in nonpersistent WebKit. It receives the shared data through a local message handler. AgentHQ opens no network port. No credentials, full prompts, private reasoning, raw commands or tool outputs are included in the projection. Thread names and progress updates can still be sensitive when screen sharing.
-
+- `Web/paths.js` defines the floor graph and routes from intermediate positions. `Web/motion.js` coordinates visits, seats and the café. The native bridge validates a visited session against the latest snapshot before opening chat. The manager appears only on the local dashboard.
 - `Source/CodexClient.swift` owns the local JSON-RPC transport. `Source/TalkStore.swift` owns session history, turn IDs, delivery and approval handling. `Source/TalkHost.swift`, `Source/TalkView.swift` and `Source/TalkVoice.swift` implement the chat panel, voice controls and global shortcut. Web content can only open chat for a recent session. It cannot send a prompt or approve actions.
 
 ## Build from source
@@ -99,11 +109,14 @@ The local build is for Apple silicon, tested on macOS 15.7.7 with deployment tar
 
 The first build fetches a SHA-256 pinned Sparkle 2.11.0 from its official GitHub release. For offline builds, point `SPARKLE_DIR` at the matching extracted kit. The framework and its license are bundled in the app.
 
-The workspace art and walking cycles are included. Optional Blender sources in `BuildTools` use bpy 5.3.1 and Pillow. The scenes share camera and geometry helpers in `miniature.py`. For example, `NIGHT=1 python3 BuildTools/nordic.py` renders Nordic Office at night. No rendering software is needed to build or use the app.
+The app bundles the art. Blender sources in `BuildTools` use bpy 5.3.1 and share camera and geometry helpers in `miniature.py`. For example, `NIGHT=1 python3 BuildTools/nordic.py` renders Nordic Office at night. Use `MASK=1 NIGHT=1 SIZE=1536 DEST=nordic-mask.webp python3 BuildTools/nordic.py` to rebuild the foreground layer. The café is rendered separately with `BuildTools/cafe.py`.
+
+The characters are original articulated 3D models. The app plays pre-rendered animations in a fixed camera view. The five monitors face their chairs and the characters look left or right toward the display at their desk. To regenerate all 17 portraits and animation sheets, install `three@0.160.1` and `playwright-core@1.60.0` for Node.js, then run `CHROMIUM=/path/to/chrome-headless-shell node BuildTools/people.cjs`. These tools are optional for artwork changes. The macOS build and app run without them.
 
 Run the developer tests from this directory. The onboarding test simulates an empty home, a separate profile and a return to the original profile. The release checker test intercepts requests in memory.
 
 ```sh
+node Tests/paths.cjs
 python3 -B Tests/test_feed.py
 python3 -B Tests/test_onboarding.py
 python3 -B Tests/test-installer.py
@@ -118,10 +131,12 @@ xcrun swiftc -swift-version 5 -parse-as-library Source/ActivityMonitor.swift Sou
 python3 -B Tests/menu_fixture.py "$dir/fixture" busy
 CODEX_HOME="$dir/fixture" EXPECT_ACTIVE=12 "$dir/AgentHQ.app/Contents/MacOS/AgentHQ"
 python3 -B Tests/menu_fixture.py "$dir/fixture" small
-CODEX_HOME="$dir/fixture" EXPECT_ACTIVE=2 TEST_THEME=1 TEST_MOTION=1 TEST_UPDATES=1 "$dir/AgentHQ.app/Contents/MacOS/AgentHQ"
+CODEX_HOME="$dir/fixture" EXPECT_ACTIVE=2 TEST_THEME=1 TEST_MOTION=1 TEST_VISITS=1 TEST_UPDATES=1 "$dir/AgentHQ.app/Contents/MacOS/AgentHQ"
 ```
 
 The smoke test checks the menu-only launch, dashboard actions, background updates, and window reopening. Test builds keep the panel pinned so changing fixtures from a different app won't dismiss it. The release dismisses it on a click outside. Set `TEST_MANUAL=1` for interactive fixture tests, then switch the fixture between `small`, `empty`, `offline` and `busy` using the same directory. To test offline startup automatically, use the offline fixture with `TEST_OFFLINE=1` and omit `EXPECT_ACTIVE`.
+
+WebKit suspends animation in a fully covered window. Keep the synthetic test window visible during motion, lighting and visit checks. Set `TEST_KEEP_VISIBLE=1` to float that window above others during the run. With Playwright Core and Chromium installed as above, `CHROMIUM=/path/to/chrome-headless-shell node Tests/floor.cjs` runs an additional headless walkthrough using a simulated clock. It checks all eight seats on a populated floor, monitor orientation, cancellation, café service and a session leaving mid-visit. Both tests intercept chat requests before they reach Codex.
 
 The installer test requires a logged-in Apple silicon Mac. It serves synthetic releases on loopback and updates a temporary application with a disposable signing key. It checks refusal of altered feeds, altered ZIPs, mismatched versions and mismatched bundle identifiers, then simulates a failed download, retry, installation and relaunch.
 

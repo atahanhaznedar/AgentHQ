@@ -13,10 +13,13 @@ if [[ -e "$bundle" ]]; then
 fi
 
 for room in office nordic garden orbit; do
-    for suffix in "" "-night"; do
+    for suffix in "" "-night" "-mask"; do
         image="$src/Web/assets/$room$suffix.webp"
         [[ -s "$image" ]] || { echo "Missing scene artwork: $image" >&2; exit 1; }
     done
+done
+for image in "$src"/Web/assets/{people/{0..16}{,-face},cafe/counter{,-night}}.webp; do
+    [[ -s "$image" ]] || { echo "Missing office artwork: $image" >&2; exit 1; }
 done
 
 sparkle="$("$src/BuildTools/fetch-sparkle.sh")"

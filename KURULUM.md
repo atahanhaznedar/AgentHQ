@@ -11,6 +11,17 @@
 
 AgentHQ, Codex’i kurmaz veya senin adına oturum açmaz. Aynı macOS kullanıcı hesabındaki uyumlu Codex kayıtlarını salt okunur olarak kontrol eder. Ayrı API anahtarı gerekmez. Bir başkasının Codex klasörünü veya hesap dosyalarını kopyalama.
 
+## Ofiste dolaşma ve ajanları ziyaret etme
+
+**AgentHQ 1.7** ile ofiste 16 farklı çalışan tasarımı ve altın yıldızlı bir yönetici var. Yönetici sensin. Ajan sayısına dahil edilmezsin.
+
+1. Ofisin altından **You** seçeneğini aç ve karakterini seç. Tercihin bu Mac’te kaydedilir.
+2. **Paths** ile koridorları göster. İşaretli yola tıkladığında karakterin oraya yürür. Dört ortamda da rotalar mobilyaların çevresinden geçer.
+3. **Visit & chat** düğmesine, ardından bir ajana tıkla. Ajan kartındaki **Walk over & chat** de aynı işi yapar. Masasına ulaştığında sohbet açılır. Ziyareti **Esc** ile iptal edebilirsin. Mesajı yalnızca sen gönderirsin. Hareket kapalıysa yürüyüş atlanır.
+4. Kahve makinesine veya **Café** düğmesine tıkla. Kendini ya da bir ajanı seç. **Espresso** ile çekirdekler öğütülür, kahve demlenir ve süt köpürtülür. **Granola** ile kahvaltı molası başlar. Bu animasyonlar gerçek Codex görevlerini durdurmaz.
+
+![AgentHQ’da kahve molası](Docs/barista.png)
+
 ## Ajanla konuşma
 
 **AgentHQ 1.6** ile sohbet ana uygulamaya eklendi. 1.5 kullanıyorsan robot menüsünden **Check for Updates**, ardından **Update & Restart** seç. Ofis tercihlerin korunur. Ayrı Talk önizlemesini kullandıysan onu kapatıp ana uygulamada **Chat** düğmesini kullan. Dil ve kısayol tercihlerini ana uygulamada ayarlayabilirsin. Uygulamadan çıkmadan veya güncellemeden önce devam eden işleri bitir ve taslaklarını kaydet.

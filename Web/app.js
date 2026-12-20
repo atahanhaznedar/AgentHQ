@@ -22,12 +22,9 @@
   };
   const stateText = (a) =>
     a.status === 'idle' ? a.turn : a.status === 'collaborating' ? 'Team active' : labels[a.status];
-  const skins = ['atlas', 'nova', 'byte', 'sage', 'milo', 'echo', 'quinn-ready', 'pip-ready'];
+  const skins = Array.from({length: 16}, (_, i) => i);
   const skinMap = new Map();
-  function face(a) {
-    if (!skinMap.has(a.id)) skinMap.set(a.id, skins[skinMap.size % skins.length]);
-    return a.status === 'blocked' ? 'quinn' : skinMap.get(a.id);
-  }
+  const face = (a) => skinMap.get(a.id) ?? 0;
   const short = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
@@ -62,7 +59,10 @@
   let baseWidth,
     baseHeight,
     split = false;
-  const movement = window.OfficeMotion.create(scene, $('#motion'), notify);
+  const movement = window.OfficeMotion.create(scene, $('#motion'), notify, (id) => {
+    window.webkit.messageHandlers.office.postMessage('talk:' + id)
+      .catch(() => notify('This chat is no longer available'));
+  });
   // Every set uses the same camera and walkable aisles. Only replace scenery,
   // preserving agent elements, keyboard focus, filters, zoom and current trips.
   const spaces = {
@@ -73,6 +73,42 @@
   };
   const backgrounds = (key) => ['assets/' + key + '.webp', 'assets/' + key + '-night.webp'];
   const scenery = $('#scenery');
+  // WebKit can reject CSS masks loaded from file: URLs. Composite the local
+  // room and its transparent Blender pass once per scene or lighting change.
+  const foreground = $('.foreground');
+  let paintID = 0;
+  async function paintForeground() {
+    const id = ++paintID;
+    const {scene: key, theme} = document.documentElement.dataset;
+    const room = $(theme === 'night' ? '.room.night-room' : '.room.day-room');
+    const mask = new Image();
+    mask.src = 'assets/' + key + '-mask.webp';
+    const ctx = foreground.getContext('2d');
+    const {width, height} = foreground;
+    ctx.clearRect(0, 0, width, height);
+    for (const layer of $$('.monitors')) layer.getContext('2d').clearRect(0, 0, layer.width, layer.height);
+    try {
+      await Promise.all([room.decode(), mask.decode()]);
+    } catch { return; }
+    if (id !== paintID) return;
+    ctx.drawImage(room, 0, 0, width, height);
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.drawImage(mask, 0, 0, width, height);
+    ctx.globalCompositeOperation = 'source-over';
+    // Screens in the back row sit behind walkers in the aisle. Those on
+    // the near desks sit in front of the typists. Both use the same pass.
+    for (const [layer, start] of [['far', 3.9], ['near', 9.41]]) {
+      const strip = $('.monitors.' + layer);
+      const y = Math.round(start * height / 12.8);
+      strip.width = Math.round(width * 11.4 / 20);
+      strip.height = Math.round(height * 1.7 / 12.8);
+      strip.style.top = (100 * y / height) + '%';
+      strip.style.width = (100 * strip.width / width) + '%';
+      strip.style.height = (100 * strip.height / height) + '%';
+      strip.getContext('2d').drawImage(foreground, 0, -y);
+      ctx.clearRect(0, y, strip.width, strip.height);
+    }
+  }
   function showSpace(key) {
     const root = document.documentElement;
     const [day, night] = backgrounds(key);
@@ -81,6 +117,7 @@
     scene.style.setProperty('--room-day', 'url("' + day + '")');
     scene.style.setProperty('--room-night', 'url("' + night + '")');
     root.dataset.scene = key;
+    paintForeground();
     $('#scene-name').textContent = spaces[key].name;
     scenery.setAttribute('aria-label', 'Choose workspace · ' + spaces[key].name);
     $('.floor').setAttribute('aria-label', spaces[key].name);
@@ -127,6 +164,7 @@
     const { mode, night } = window.officeLighting;
     const sceneName = night ? 'Night' : 'Day';
     document.documentElement.dataset.theme = night ? 'night' : 'day';
+    paintForeground();
     lighting.value = mode;
     $('#lighting-label').textContent = mode === 'auto' ? 'Auto' : sceneName;
     lighting.title = mode === 'auto'
@@ -159,16 +197,20 @@
     b.setAttribute('aria-label', title);
     b.innerHTML = icon(name);
   }
-  const imagePath = (name) => 'assets/bots/' + name + '.webp';
+  const imagePath = name => 'assets/people/' + name + '.webp';
   function avatar(a) {
-    return (
-      '<span class="avatar" data-agent="' +
-      face(a).replace('-ready', '') +
-      '"><img alt="" src="' +
-      imagePath(face(a)) +
-      '"></span>'
-    );
+    return `<span class="avatar" data-agent="${face(a)}"><img alt="" src="${imagePath(face(a) + '-face')}"></span>`;
   }
+  function dress(el, index) {
+    el.style.setProperty('--sheet', 'url("' + imagePath(index) + '")');
+  }
+  let look = 16;
+  function showManager(index) {
+    look = Number.isInteger(index) && index >= 0 && index <= 16 ? index : 16;
+    dress($('#boss'), look);
+    $('#my-face').src = imagePath(look + '-face');
+  }
+  showManager(window.managerLook);
   const delayLabel = (time) => {
     const s = Math.max(0, Math.floor((office.now - time) / 1000));
     return s < 10
@@ -276,14 +318,14 @@
     decorateChat(id, mapButton(id));
   });
   // Retain a keyed DOM node per visible session so live updates preserve focus and animation.
-  function robot(a, index) {
+  function person(a, index) {
     let b = mapButton(a.id);
     if (!b) {
       b = document.createElement('button');
-      b.className = 'agent';
+      b.className = 'agent person';
       b.dataset.id = a.id;
       b.style.setProperty('--offset', -(index * 1.03) + 's');
-      b.onclick = () => inspect(a.id);
+      b.onclick = () => movement.choosing() ? movement.visitAgent(a.id) : inspect(a.id);
       b.onfocus = () => {
         if (b.matches(':focus-visible')) centerOn(a.id);
       };
@@ -294,18 +336,9 @@
     if (b.dataset.content === key) return b;
     b.dataset.content = key;
     b.dataset.status = a.status;
-    const poses = ['', '-type', '-alt']
-      .map(
-        (suffix, i) =>
-          '<img draggable="false" alt="" class="' +
-          ['base', 'typing', 'blink'][i] +
-          '" src="' +
-          imagePath(face(a) + suffix) +
-          '">',
-      )
-      .join('');
+    dress(b, face(a));
     const badge = a.status === 'blocked' ? '<span class="warning" aria-hidden="true">!</span>' : '';
-    b.innerHTML = `<span class="robot"><span class="pose">${poses}</span></span>
+    b.innerHTML = `<span class="figure" aria-hidden="true"></span>
       <span class="tag" aria-hidden="true">
         <span class="tag-line"><i class="dot"></i><b>${esc(a.name)}</b></span>
         <span class="snippet">${esc(a.summary)}</span>
@@ -322,7 +355,7 @@
     const pages = [];
     while (working.length || lounge.length) {
       const onDuty = working.splice(0, 7);
-      const seated = lounge.splice(0, onDuty.length ? Math.min(2, 8 - onDuty.length) : 6);
+      const seated = lounge.splice(0, onDuty.length ? Math.min(2, 8 - onDuty.length) : 3);
       pages.push([...onDuty, ...seated]);
     }
     return pages;
@@ -341,15 +374,7 @@
     const available = pageAgents.filter((a) => !recent(a)),
       lounge = pageAgents.filter(recent);
     const places = new Map();
-    const slots = [
-      [2.24, 3.98],
-      [5.77, 3.98],
-      [9.3, 3.98],
-      [3.28, 9.49],
-      [9.02, 9.49],
-      [14.03, 4.12],
-      [17.42, 4.12],
-    ];
+    const slots = window.OfficePaths.places.slice(0, 7);
     function put(a, i) {
       if (a && !places.has(a.id) && slots[i]) {
         places.set(a.id, slots[i]);
@@ -375,21 +400,15 @@
     }
     for (const a of available) if (!places.has(a.id)) put(a, slots.findIndex(Boolean));
     lounge.forEach((a, i) => {
-      const pos =
-        lounge.length === 1
-          ? [15.56, 9.15]
-          : lounge.length === 2
-            ? [14.16 + 2.96 * i, 9.15]
-            : [13.49 + (i % 3) * 2.39, (lounge.length <= 3 ? 9.18 : 8.57) + Math.floor(i / 3) * 1.98];
-      places.set(a.id, pos);
+      const seat = lounge.length === 1 ? 1 : lounge.length === 2 ? i * 2 : i;
+      places.set(a.id, window.OfficePaths.places[7 + seat]);
     });
     pageAgents.forEach((a, i) => {
-      const el = robot(a, i);
+      const el = person(a, i);
       window.OfficeActions.update(el, a, icon);
       el.classList.toggle('seated', !recent(a));
       el.classList.toggle('compact', recent(a) && lounge.length >= 3);
-      el.classList.toggle('crowd', recent(a) && lounge.length >= 4);
-      movement.place(el, a, places.get(a.id), face(a), move, split);
+      movement.place(el, a, places.get(a.id));
     });
     movement.sync();
   }
@@ -408,6 +427,7 @@
       window.innerHeight -
       $('.viewport').getBoundingClientRect().top -
       window.scrollY -
+      $('#walkbar').offsetHeight -
       $('.floor-bottom').offsetHeight -
       parseFloat(getComputedStyle($('main')).marginBottom) -
       2;
@@ -574,6 +594,61 @@
     modal.showModal();
     modal.scrollTop = 0;
   }
+  $('#appearance').onclick = () => {
+    dialogView = 'appearance';
+    const portraits = [16, ...skins].map(index =>
+      `<button data-look="${index}" aria-pressed="${look === index}"
+          aria-label="${index === 16 ? 'Default manager' : 'Character ' + (index + 1)}">
+        <img src="${imagePath(index + '-face')}" alt="">${icon('check')}
+      </button>`).join('');
+    showDialog('Choose your character',
+      '<p class="message">You manage this floor. Choose a look, then visit a colleague.</p>' +
+      '<div class="portrait-list">' + portraits + '</div>');
+    $('.portrait-list [aria-pressed=true]').focus({ preventScroll: true });
+    $('.portrait-list').onclick = async event => {
+      const choice = event.target.closest('[data-look]');
+      if (!choice) return;
+      const index = Number(choice.dataset.look);
+      showManager(index);
+      modal.close();
+      try {
+        await window.webkit.messageHandlers.office.postMessage('look:' + index);
+      } catch {
+        notify('Character selected for this window only');
+      }
+    };
+  };
+  function openCafe(id = '') {
+    dialogView = 'cafe';
+    const options = pageAgents.map(a =>
+      `<option value="${esc(a.id)}">${esc(a.name)} · ${esc(a.role)}</option>`).join('');
+    showDialog('Coffee break', `
+      <label class="bar-order" for="customer">Who’s taking a break?
+        <select id="customer"><option value="">You</option>${options}</select>
+      </label>
+      <div class="treats">
+        <button data-serve="coffee"><span class="machine-preview"></span>
+          <strong>Espresso</strong><small>Grind, brew &amp; steam milk</small></button>
+        <button data-serve="granola"><span class="meal-preview"></span>
+          <strong>Granola</strong><small>Yogurt, oats &amp; berries</small></button>
+      </div>
+      <p class="message">Breaks only change the animation. Codex keeps working.</p>`);
+    const customer = $('#customer');
+    function preview() {
+      const a = agent(customer.value);
+      dress($('.meal-preview'), a ? face(a) : look);
+    }
+    customer.value = id;
+    customer.onchange = preview;
+    preview();
+    $('.treats').onclick = event => {
+      const choice = event.target.closest('[data-serve]');
+      if (!choice) return;
+      modal.close();
+      movement.serve(choice.dataset.serve, customer.value);
+    };
+  }
+  $('#break').onclick = $('#cafe').onclick = () => openCafe();
   for (const dialog of [modal, drawer]) {
     dialog.addEventListener('click', (event) => {
       if (event.target.closest('[data-close]')) dialog.close();
@@ -707,8 +782,8 @@
     for (const occupants of pagesFor(snapshot.agents)) {
       const used = new Set();
       for (const a of occupants) {
-        let skin = skins[a.avatar] || skinMap.get(a.id);
-        if (!skin || used.has(skin)) skin = skins.find((s) => !used.has(s));
+        let skin = skins[a.avatar] ?? skinMap.get(a.id);
+        if (skin == null || used.has(skin)) skin = skins.find((s) => !used.has(s));
         skinMap.set(a.id, skin);
         used.add(skin);
       }
@@ -838,6 +913,10 @@
         <span class="state" data-status="${a.status}"><i class="dot"></i>${esc(stateText(a))}</span></div>
         <div class="sync">${notice}</div>
         <button class="primary talk-open" data-talk-open>${icon('messages-square')}Open chat</button>
+        <div class="visit-options">
+          <button data-visit>${icon('messages-square')}Walk over &amp; chat</button>
+          <button data-break>${icon('coffee')}Take a break</button>
+        </div>
         <section class="assignment">
           <h3>${symbol(office.projects.indexOf(p))}<span>${esc(p.name)}</span></h3>
           ${p.workspace ? '<p>' + esc(p.workspace) + '</p>' : ''}
@@ -866,12 +945,12 @@
       </div>`;
       if (!drawer.open) drawer.innerHTML = html;
       else {
-        const keepTalk = document.activeElement.hasAttribute('data-talk-open'),
+        const keepAction = ['[data-talk-open]', '[data-visit]', '[data-break]'].find(s => document.activeElement.matches(s)),
           keep = document.activeElement.dataset.member,
           top = drawer.scrollTop;
         $('.dialog-body', drawer)?.remove();
         drawer.insertAdjacentHTML('beforeend', html.slice(html.indexOf('<div class="dialog-body">')));
-        if (keepTalk) $('[data-talk-open]', drawer)?.focus({ preventScroll: true });
+        if (keepAction) $(keepAction, drawer)?.focus({ preventScroll: true });
         else if (keep)
           ($('[data-member="' + keep + '"]', drawer) || $('[data-close]', drawer)).focus({
             preventScroll: true,
@@ -887,6 +966,14 @@
     applyFilters();
   });
   drawer.addEventListener('click', (e) => {
+    if (e.target.closest('[data-visit], [data-break]')) {
+      const id = inspector;
+      drawer.close();
+      if (!mapButton(id)) locate(id);
+      if (e.target.closest('[data-visit]')) movement.visitAgent(id);
+      else openCafe(id);
+      return;
+    }
     if (e.target.closest('[data-talk-open]')) {
       const target = inspector;
       window.webkit.messageHandlers.office.postMessage('talk:' + target).then(() => {
@@ -925,11 +1012,12 @@
       <p>AgentHQ checks this Mac’s Codex records every two seconds. Pausing the dashboard leaves the menu bar and Codex running. Choose Quit AgentHQ to stop monitoring.</p>
       <h3>Who’s here</h3><p>Each lead represents a conversation. Its short name uses the last four characters of its thread ID. Delegates use Codex nicknames and assignment labels. Select a thread to isolate the team.</p>
       <h3>Reading the floor</h3><p>Working means one turn is in progress. Team means multiple turns are running in the same conversation. It does not imply a meeting. Failed marks a failed turn. Quiet means the last update was more than five minutes ago. Completed and interrupted turns move to the lounge.</p>
-      <p>Sessions leave the view after 15 minutes without updates. The displayed times and events reflect the latest turn. Robot colors and seating are visual aids. Codex does not report a completion percentage here.</p>
+      <p>Sessions leave the view after 15 minutes without updates. The displayed times and events reflect the latest turn. The people and seating are illustrative. Codex does not report a completion percentage here.</p>
       <h3>Talk to Codex</h3><p>Select an agent and choose Open chat. You can also press ⌘J or use Chat in the menu bar. Chat sends your reviewed text to Codex. The voice settings let you choose a language, a hold-to-talk shortcut and spoken replies. A task running in another client must be steered there.</p>
       <h3>Workspaces</h3><p>Click the workspace name or press ⌘3 to choose Codex Office, Nordic Office, Kyoto Garden or Orbit Station. Your Mac remembers the selection. Agents, filters and activity stay in place.</p>
       <h3>Lighting</h3><p>Automatic follows your Mac’s local time. Day starts at 07:00 and night starts at 19:00, even while the display is paused. Use the sun or moon menu to keep any workspace in day or night mode.</p>
-      <h3>Office motion</h3><p>Walking routes are illustrative. Props reflect the latest recorded action, such as a file edit, search or team update. Use the walking icon to turn off animations while keeping live updates on.</p>
+      <h3>Explore the office</h3><p>Choose your character under You. Paths shows the walkways. Click a walkway to move, or use Visit &amp; chat and pick a colleague to open their chat on arrival. Escape cancels the visit. You can also choose a break at the Café. These actions leave Codex running and never send messages.</p>
+      <h3>Office motion</h3><p>Action badges reflect the latest recorded action, such as a file edit, search or team update. Use the walking icon to turn off animations while keeping live updates on.</p>
       <h3>Updates</h3><p>AgentHQ checks GitHub at launch and daily. When ↑ appears, finish active chats, save drafts and choose <strong>Update &amp; Restart</strong> in the robot menu. Use the gear for manual checks and settings.</p>
       <h3>Privacy</h3><p>AgentHQ reads local activity for this macOS user. The update request sends no Codex records. The app excludes full prompts, raw terminal output and internal reasoning.</p></section>`,
     );
@@ -998,6 +1086,7 @@
       input.focus();
       input.select();
     } else if (e.key === 'Escape' && e.target !== input) {
+      if (movement.cancel()) return;
       if (expanded) expand();
       else reset();
     }
@@ -1031,7 +1120,7 @@
   });
   function connection() {
     const button = $('#live'),
-      stopped = paused || phase !== 'live';
+      stopped = paused || phase === 'connecting' || (phase === 'offline' && office.agents.length > 0);
     document.body.classList.toggle('paused', stopped);
     movement.setPaused(stopped);
     document.body.classList.toggle('unavailable', phase === 'offline');

@@ -1,13 +1,13 @@
-/* The robot carries exactly one prop. Keep the label, face and click target clear. */
+/* Latest recorded Codex action, independent of the illustrated activity. */
 .office-action {
   position: absolute;
   pointer-events: none;
   display: grid;
   place-items: center;
-  width: max(18px, 32%);
+  width: max(18px, 25%);
   aspect-ratio: 1;
-  left: 80%;
-  top: 5%;
+  left: 75%;
+  top: 28%;
   color: #0c735d;
   background: linear-gradient(160deg, #fff, #f1f8f6);
   border: 1px solid #fff;
@@ -19,7 +19,7 @@
   height: 65%;
   stroke-width: 2.25;
 }
-.agent:is(.compact, .walking, .dim) .office-action {
+.agent:is(.compact, .roaming, .dim) .office-action {
   display: none;
 }
 .agent[data-action='chat'] .office-action {
@@ -32,122 +32,4 @@
 .agent:is([data-action='quiet'], [data-action='error']) .office-action {
   color: #9c4a0b;
   background: #fff3d9;
-}
-
-/* Keyboard work gets a tiny laptop at desk level, just below the visor. */
-.agent:is([data-action='terminal'], [data-action='edit']) .office-action {
-  left: 26%;
-  top: 66%;
-  width: 49%;
-  height: 27%;
-  border-radius: 12%;
-  border: 1px solid #566881;
-  background: linear-gradient(155deg, #405167, #1d2c3c);
-  box-shadow: inset 0 1px #ffffff42, 0 2px 2px #1c273c44;
-  color: #95ffe2;
-}
-.agent:is([data-action='terminal'], [data-action='edit']) .office-action::after {
-  content: '';
-  position: absolute;
-  bottom: -7%;
-  height: 14%;
-  width: 118%;
-  border-radius: 2px 2px 5px 5px;
-  background: linear-gradient(#dae6ef, #889bb3);
-}
-.agent:is([data-action='terminal'], [data-action='edit']) .office-action svg {
-  height: 88%;
-  stroke-width: 2.4;
-}
-
-/* Open notes and a planning pad rest in the robot's hands. */
-.agent:is([data-action='read'], [data-action='plan']) .office-action {
-  left: 30%;
-  top: 65%;
-  width: 43%;
-  height: 28%;
-  border-radius: 15%;
-  color: #69452b;
-  background: linear-gradient(145deg, #fffdf6, #ffedc5);
-  box-shadow: 0 1.5px #bb7e47, 0 3px 4px #65492a4d;
-  transform-origin: 50% 90%;
-}
-.agent:is([data-action='read'], [data-action='plan']) .office-action svg {
-  width: 79%;
-  height: 90%;
-  stroke-width: 2;
-}
-.agent[data-action='rest'] .office-action {
-  top: 58%;
-  left: 65%;
-  color: #86481e;
-  background: #fff8ee;
-}
-
-/* Use the rendered hand poses for laptop work even on a shared thread. */
-.agent[data-status='collaborating']:not(.walking):is([data-action='terminal'], [data-action='edit']) .base {
-  animation: typing-base 0.64s steps(1, end) infinite var(--offset);
-}
-.agent[data-status='collaborating']:not(.walking):is([data-action='terminal'], [data-action='edit']) .typing {
-  animation: type 0.64s steps(1, end) infinite var(--offset);
-}
-.agent:not(.walking):is([data-action='read'], [data-action='search'], [data-action='image'],
-    [data-action='chat'], [data-action='plan']) .pose :is(.base, .typing) {
-  animation: none;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .agent:not(.walking):is([data-action='read'], [data-action='plan']) .office-action {
-    animation: office-notes 3.9s ease-in-out infinite var(--offset);
-  }
-  .agent:not(.walking):is([data-action='search'], [data-action='image']) .office-action svg {
-    animation: office-scan 2.9s ease-in-out infinite var(--offset);
-  }
-  .agent:not(.walking):is([data-action='search'], [data-action='read'],
-      [data-action='image'], [data-action='plan']) .pose {
-    transform-origin: 50% 84%;
-    animation: office-look 4.7s ease-in-out infinite var(--offset);
-  }
-  .agent:not(.walking)[data-action='chat'] .office-action {
-    transform-origin: bottom left;
-    animation: office-chat 3.8s ease-in-out infinite var(--offset);
-  }
-  .agent:not(.walking)[data-action='rest'] .office-action {
-    animation: office-sip 6.7s ease-in-out infinite var(--offset);
-  }
-  .agent:not(.walking):is([data-action='terminal'], [data-action='edit']) .office-action svg {
-    animation: office-screen 1.9s ease-in-out infinite var(--offset);
-  }
-  .agent:not(.walking):is([data-action='tool'], [data-action='active']) .office-action svg {
-    animation: office-pulse 2.1s ease-in-out infinite var(--offset);
-  }
-}
-@keyframes office-notes {
-  0%, 74%, 100% { transform: rotate(-4deg); }
-  20%, 45% { transform: translateY(-10%) rotate(5deg); }
-}
-@keyframes office-scan {
-  0%, 72%, 100% { transform: translateX(-8%) rotate(-12deg); }
-  33% { transform: translate(10%, -5%) rotate(12deg); }
-}
-@keyframes office-look {
-  0%, 80%, 100% { transform: none; }
-  18%, 32% { transform: rotate(-3deg) translateY(1.5%); }
-  56% { transform: rotate(3deg); }
-}
-@keyframes office-chat {
-  0%, 32%, 100% { transform: none; }
-  12%, 24% { transform: scale(1.12) translateY(-4%); }
-  18% { transform: scale(0.94); }
-}
-@keyframes office-sip {
-  0%, 64%, 90%, 100% { transform: none; }
-  72%, 80% { transform: translate(-56%, -34%) rotate(-16deg); }
-}
-@keyframes office-screen {
-  0%, 32%, 100% { opacity: 1; }
-  18%, 77% { opacity: 0.62; }
-}
-@keyframes office-pulse {
-  0%, 40%, 100% { transform: none; }
-  20% { transform: scale(0.82); }
 }

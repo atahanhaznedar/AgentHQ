@@ -52,7 +52,7 @@
     }
 
     // Keep the same DOM and animation phase between polls. The dashboard can
-    // rebuild the pose separately when a label, status or robot color changes.
+    // rebuild the pose separately when a label, status or portrait changes.
     const current = button.querySelector('.office-action');
     if (button.dataset.action === action && current) return;
     button.dataset.action = action;
@@ -62,7 +62,7 @@
     prop.className = 'office-action';
     prop.setAttribute('aria-hidden', 'true');
     prop.innerHTML = icon(marks[action]);
-    button.querySelector('.robot').appendChild(prop);
+    button.appendChild(prop);
   }
 
   window.OfficeActions = Object.freeze({ update });

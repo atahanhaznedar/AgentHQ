@@ -16,6 +16,8 @@ final class ActivityMonitor: ObservableObject {
     private var waiting: [Reply] = []
     private var reading = false
     private var generation = 0
+    // The manager uses the next portrait and never appears in the Codex feed.
+    static let coworkerCount = 16
     private var avatars: [String: Int] = [:]
 
     init(fetch: @escaping () throws -> [String: Any] = { try CodexFeed().snapshot() }) {
@@ -67,37 +69,64 @@ final class ActivityMonitor: ObservableObject {
         }
     }
 
-    /// Keep a worker's color across refreshes and between the two views.
-    /// Each floor in the dashboard has seven active desks and eight robot skins.
+    /// Keep the same face when a turn moves between a desk, review and the lounge.
+    /// Only the current snapshot's assignments live in memory. A fresh launch
+    /// uses the session UUID and stable ordering, without saving a roster.
     private func assignAvatars(_ snapshot: [String: Any]) -> [String: Any] {
         guard var rows = snapshot["agents"] as? [[String: Any]] else { return snapshot }
         var current: [String: Int] = [:]
-        let active = rows.indices.filter {
-            let status = rows[$0]["status"] as? String
-            return status == "working" || status == "collaborating"
-        }
-        for start in stride(from: 0, to: active.count, by: 7) {
-            let floor = active[start..<min(start + 7, active.count)]
+        for group in Self.portraitGroups(rows) {
+            let ids = group.compactMap { rows[$0]["id"] as? String }.sorted()
             var used = Set<Int>()
-            // Reserve existing colors before assigning a newly active lead.
-            for i in floor {
-                guard let id = rows[i]["id"] as? String, let old = avatars[id],
-                      used.insert(old).inserted else { continue }
+            // Reserve current portraits before a new arrival can claim one.
+            for id in ids {
+                guard let old = avatars[id], used.insert(old).inserted else { continue }
                 current[id] = old
-                rows[i]["avatar"] = old
             }
-            for i in floor {
-                guard let id = rows[i]["id"] as? String, current[id] == nil,
-                      let free = (0..<8).first(where: { !used.contains($0) }) else { continue }
-                used.insert(free)
-                current[id] = free
-                rows[i]["avatar"] = free
+            for id in ids where current[id] == nil {
+                let first = Int(UInt8(id.suffix(2), radix: 16) ?? 0)
+                for offset in 0..<Self.coworkerCount {
+                    let face = (first + offset) % Self.coworkerCount
+                    if used.insert(face).inserted {
+                        current[id] = face
+                        break
+                    }
+                }
             }
+        }
+        for i in rows.indices {
+            if let id = rows[i]["id"] as? String { rows[i]["avatar"] = current[id] }
         }
         avatars = current
         var result = snapshot
         result["agents"] = rows
         return result
+    }
+
+    /// Use distinct portraits throughout a small office. For larger teams,
+    /// reuse faces only across floors, matching pagesFor in Web/app.js.
+    private static func portraitGroups(_ rows: [[String: Any]]) -> [[Int]] {
+        guard rows.count > coworkerCount else { return [Array(rows.indices)] }
+        var desks = [Int](), lounge = [Int]()
+        for i in rows.indices {
+            switch rows[i]["status"] as? String {
+            case "idle", "stale": lounge.append(i)
+            default: desks.append(i)
+            }
+        }
+        var floors = [[Int]]()
+        var waiting = lounge[...]
+        for start in stride(from: 0, to: desks.count, by: 7) {
+            let seats = desks[start...].prefix(7)
+            let sofas = waiting.prefix(min(2, 8 - seats.count))
+            floors.append(Array(seats + sofas))
+            waiting = waiting.dropFirst(sofas.count)
+        }
+        while !waiting.isEmpty {
+            floors.append(Array(waiting.prefix(3)))
+            waiting = waiting.dropFirst(3)
+        }
+        return floors
     }
 
     /// Dashboard requests never start a second database read.
