@@ -25,9 +25,14 @@ The connection is scoped to the local data directory. Users sharing a macOS logi
 
 ## Walk around the office
 
-**AgentHQ 1.7** adds a manager with a gold star and 16 coworker designs. The manager is yours and stays outside the agent count. Your selection is saved on this Mac.
+The manager with the gold star is you. Click **You** under the floor to choose your character. AgentHQ saves your selection on this Mac and excludes you from the agent count.
 
-1. Click **You** under the floor to choose your character. Turn on **Paths** and click a marked walkway to move. The same routes keep colleagues clear of desks and tables in all four workspaces.
+1. In **1.7.1**, hold **← ↑ ↓ →** to walk and release to stop. Follow the dotted paths and turn at intersections. With motion off, tap to take individual steps. A direction key also interrupts an automatic visit. Press **Esc** to leave search before walking.
+2. Walk up to a colleague. When they light up, press **Enter** or click **Chat with** their name to open their Codex conversation. Walking past someone never starts a chat. You decide when to send a message.
+
+You can also use the mouse.
+
+1. Turn on **Paths** and click a marked walkway. The same routes keep colleagues clear of desks and tables in all four workspaces.
 2. Click **Visit & chat**, then a colleague. You can also choose **Walk over & chat** in their details. Your character walks to their seat and opens the corresponding chat. **Esc** cancels the visit. Arrival never sends a message.
 3. Click the espresso machine or **Café**. Choose yourself or a colleague and select **Espresso** or **Granola**. The grinder, espresso pour, milk steam and breakfast are visual effects. Codex tasks continue during breaks.
 
@@ -136,7 +141,7 @@ CODEX_HOME="$dir/fixture" EXPECT_ACTIVE=2 TEST_THEME=1 TEST_MOTION=1 TEST_VISITS
 
 The smoke test checks the menu-only launch, dashboard actions, background updates, and window reopening. Test builds keep the panel pinned so changing fixtures from a different app won't dismiss it. The release dismisses it on a click outside. Set `TEST_MANUAL=1` for interactive fixture tests, then switch the fixture between `small`, `empty`, `offline` and `busy` using the same directory. To test offline startup automatically, use the offline fixture with `TEST_OFFLINE=1` and omit `EXPECT_ACTIVE`.
 
-WebKit suspends animation in a fully covered window. Keep the synthetic test window visible during motion, lighting and visit checks. Set `TEST_KEEP_VISIBLE=1` to float that window above others during the run. With Playwright Core and Chromium installed as above, `CHROMIUM=/path/to/chrome-headless-shell node Tests/floor.cjs` runs an additional headless walkthrough using a simulated clock. It checks all eight seats on a populated floor, monitor orientation, cancellation, café service and a session leaving mid-visit. Both tests intercept chat requests before they reach Codex.
+WebKit suspends animation in a fully covered window. Keep the synthetic test window visible during motion, lighting and visit checks. Set `TEST_KEEP_VISIBLE=1` to float that window above others during the run. With Playwright Core and Chromium installed as above, `CHROMIUM=/path/to/chrome-headless-shell node Tests/floor.cjs` runs an additional headless walkthrough using a simulated clock. It checks arrow keys, focus changes, nearby chat, all eight seats on a populated floor, monitor orientation, cancellation, café service and a session leaving mid-visit. Both tests intercept chat requests before they reach Codex.
 
 The installer test requires a logged-in Apple silicon Mac. It serves synthetic releases on loopback and updates a temporary application with a disposable signing key. It checks refusal of altered feeds, altered ZIPs, mismatched versions and mismatched bundle identifiers, then simulates a failed download, retry, installation and relaunch.
 

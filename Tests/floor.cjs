@@ -41,6 +41,49 @@ async function run(browser) {
   assert.equal(await page.locator('.agent').count(), 8);
   assert.deepEqual(await page.locator('.agent').evaluateAll(nodes => nodes.map(n =>
     n.classList.contains('face-right'))), [true, false, false, true, false, true, false, false]);
+  // With motion off each press moves exactly one step. Search and dialogs
+  // keep their own keyboard behaviour and Enter cannot chat at a distance.
+  const press = key => page.keyboard.press(key);
+  const origin = await position();
+  await page.focus('#search');
+  await press('ArrowRight');
+  await press('Enter');
+  assert.deepEqual(await position(), origin);
+  await press('Escape');
+  await click('#appearance');
+  await press('ArrowRight');
+  assert.deepEqual(await position(), origin);
+  await press('Escape');
+  await page.focus('.pan');
+  await press('Enter');
+  await press('Shift+ArrowLeft');
+  assert.deepEqual(await position(), origin);
+  await press('ArrowRight');
+  assert.ok(Math.abs((await position())[0] - origin[0] - .32) < .001);
+  await press('ArrowLeft');
+  assert.deepEqual(await position(), origin);
+  await click('#live');
+  await press('ArrowRight');
+  assert.deepEqual(await position(), origin);
+  await click('#live');
+  assert.deepEqual(await chats(), []);
+  for (let i=0; i<4; i++) await click('#in');
+  for (let i=0; i<23; i++) await press('ArrowRight');
+  assert.equal(await page.getAttribute('#nearby-chat', 'data-id'), 'person7');
+  assert.ok(await page.locator('.pan').evaluate(pan => {
+    const r = pan.getBoundingClientRect();
+    return pan.scrollLeft > 0 && ['#boss-status', '.nearby .figure'].every(selector => {
+      const box = pan.querySelector(selector).getBoundingClientRect();
+      return box.left >= r.left && box.right <= r.right && box.top >= r.top && box.bottom <= r.bottom;
+    });
+  }), 'Zoomed view lost the manager or the nearby lounge occupant');
+  await click('.filters button[data-status="working"]');
+  await page.focus('.pan');
+  await press('Enter');
+  assert.equal(await page.isVisible('#nearby-chat'), false);
+  assert.deepEqual(await chats(), [], 'A hidden colleague received a chat request');
+  await click('.filters button[data-status="all"]');
+  await click('#percent');
   await click('#paths');
   const box = await page.locator('.scene').boundingBox();
   const step = (x, y) => page.mouse.click(box.x + x * box.width / 20, box.y + y * box.height / 12.8);
@@ -61,6 +104,41 @@ async function run(browser) {
   // requestAnimationFrame callbacks, including corners and seat handoffs.
   await page.clock.install();
   const expected = [];
+  const hold = async (key, ms) => {
+    await page.keyboard.down(key);
+    await page.clock.runFor(ms);
+    await page.keyboard.up(key);
+  };
+  await hold('ArrowUp', 1100);
+  assert.ok(P.distance(await position(), P.places[0].guest) < .001);
+  assert.equal(await page.getAttribute('#nearby-chat', 'data-id'), 'person0');
+  assert.equal(await page.locator('.agent.nearby').getAttribute('data-id'), 'person0');
+  assert.deepEqual(await chats(), []);
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  expected.push('talk:person0');
+  assert.deepEqual(await chats(), expected);
+  await click('#nearby-chat');
+  expected.push('talk:person0');
+  assert.deepEqual(await chats(), expected);
+  await page.keyboard.down('ArrowDown');
+  await page.clock.runFor(270);
+  await page.evaluate(() => dispatchEvent(new Event('blur')));
+  const stopped = await position();
+  await page.clock.runFor(400);
+  await page.keyboard.up('ArrowDown');
+  assert.deepEqual(await position(), stopped);
+  assert.equal(await page.isVisible('#nearby-chat'), false);
+  // Steering interrupts an automatic visit and prevents the planned handoff.
+  await page.evaluate(() => {
+    document.querySelector('#visit').click();
+    document.querySelector('.agent[data-id=person4]').click();
+  });
+  await hold('ArrowDown', 950);
+  await page.clock.runFor(1000);
+  assert.equal(await page.isVisible('#cancel-walk'), false);
+  assert.deepEqual(await chats(), expected);
   for (const i of [5, 7, 2, 0, 1, 3, 4, 6]) {
     const id = 'person' + i;
     await page.evaluate(id => {
@@ -101,7 +179,7 @@ async function run(browser) {
   await page.clock.runFor(6000);
   assert.deepEqual(await chats(), expected, 'An agent who left should never receive a visit');
   assert.deepEqual(errors, []);
-  console.log('PASS. Screen orientation, manual walking, cancellation, eight visits, café and departure.');
+  console.log('PASS. Keyboard, nearby chat, focus, pause, screen orientation, path clicks, cancellation, eight visits, café and departure.');
 }
 
 (async () => {

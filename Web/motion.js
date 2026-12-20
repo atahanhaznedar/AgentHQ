@@ -1,4 +1,5 @@
-/* Spatial actions are local illustrations. Only an explicit visit opens chat.
+/* Spatial actions are local illustrations. Visiting or confirming a nearby chat
+   opens the existing native conversation without sending a message.
    Status, time, assignment and the Codex transcript stay under native control. */
 (() => {
   'use strict';
@@ -13,6 +14,12 @@
     const crew = new Map();
     const boss = {el: $('#boss'), name: 'You', pos: P.manager, plan: [], personal: true};
     const note = $('#walk-note');
+    const pan = scene.closest('.pan'), talk = $('#nearby-chat'), name = $('#nearby-name');
+    const arrows = {ArrowLeft:'left', ArrowUp:'up', ArrowDown:'down', ArrowRight:'right'};
+    const symbols = {left:'←', up:'↑', down:'↓', right:'→'};
+    const marker = $('#boss-status');
+    const heldKeys = [];
+    let nearby, pathTimer;
     const paths = $('#paths'), visit = $('#visit'), route = $('#route-line');
     const allPaths = $('#all-paths'), stop = $('#cancel-walk');
     allPaths.setAttribute('d', P.segments.map(pathData).join(' '));
@@ -59,8 +66,44 @@
       const track = e?.step?.points;
       route.setAttribute('d', track?.length ? pathData([e.pos, ...track]) : '');
     }
+    // At a desk, measure from the accessible side of the chair. A walking
+    // colleague can be greeted where they are, never at their empty desk.
+    function closestColleague() {
+      if (paused || choosing || target || boss.step) return;
+      let closest, radius = .85;
+      for (const e of crew.values()) {
+        if (!e.el.isConnected) continue;
+        const seat = e.mealSeat || e.seat;
+        const d = e.seated ? Math.min(P.distance(boss.pos, seat.guest), P.distance(boss.pos, seat.foot))
+          : P.distance(boss.pos, e.pos);
+        if (d < radius) {
+          closest = e;
+          radius = d;
+        }
+      }
+      return closest;
+    }
+    function updateNearby() {
+      const e = closestColleague();
+      if (nearby !== e) {
+        nearby?.el.classList.remove('nearby');
+        nearby = e;
+        e?.el.classList.add('nearby');
+        // Give a passing colleague a moment to stop for a greeting.
+        if (e && heldKeys.length) e.greetingUntil = performance.now() + 3500;
+        talk.hidden = !e;
+        note.hidden = !!e;
+        if (e) talk.dataset.id = e.id;
+        else delete talk.dataset.id;
+      }
+      const label = e ? 'Chat with ' + e.name : '';
+      if (name.textContent !== label) {
+        name.textContent = label;
+        talk.title = label;
+      }
+    }
     function controls() {
-      const walking = actors().some(e => e.step?.points);
+      const walking = heldKeys.length > 0 || actors().some(e => e.step?.points);
       const active = choosing || !!target || !!boss.step || !!customer;
       scene.classList.toggle('in-transit', walking);
       scene.classList.toggle('show-paths', showPaths || choosing);
@@ -70,13 +113,15 @@
       stop.hidden = !active;
       const routeActor = boss.step ? boss : customer;
       showRoute(routeActor);
-      const info = choosing ? 'Choose a colleague or click a path' :
+      const info = paused ? 'Display paused' :
+        choosing ? 'Choose a colleague or click a path' :
         target ? 'Visiting ' + target.name :
         boss.step ? (boss.action || 'Walking') :
         customer ? customer.name + ' · ' + customer.action :
-        showPaths ? 'Click a path to walk' : '';
+        showPaths ? 'Click a path or use arrow keys' : '← ↑ ↓ →  Walk · Enter to chat';
       if (note.textContent !== info) note.textContent = info;
       note.title = info;
+      updateNearby();
     }
     function start(e, plan, label) {
       if (e.seated) e.pos = e.seat.foot;
@@ -124,19 +169,84 @@
       rest(e);
       controls();
     }
-    function aim(e) {
-      const [x,y] = e.step.points[0];
+    function aim(e, [x,y] = e.step.points[0]) {
       pose(e, Math.abs(x-e.pos[0]) > Math.abs(y-e.pos[1]) ?
         x > e.pos[0] ? 'right' : 'left' : y > e.pos[1] ? 'down' : 'up');
     }
+    function walk(direction, distance) {
+      const to = P.steer(boss.pos, direction, distance);
+      const exits = Object.values(arrows).filter(key => P.distance(P.steer(to, key, .1), to) > 0);
+      const hint = exits.map(key => symbols[key]).join(' ');
+      if (marker.dataset.turns !== hint) marker.dataset.turns = hint;
+      if (P.distance(to, boss.pos) === 0) return false;
+      if (canWalk()) aim(boss, to);
+      boss.pos = to;
+      display(boss);
+      if (pan.matches('.movable')) {
+        const dx = boss.el.offsetLeft - pan.scrollLeft;
+        const dy = boss.el.offsetTop - pan.scrollTop;
+        // Keep room for both the manager's label above and a seated
+        // colleague below the aisle, including the sofa at 200% zoom.
+        const side = boss.el.offsetWidth * 1.6;
+        const above = Math.min(pan.clientHeight * .415, scene.offsetHeight * .215);
+        const below = Math.min(pan.clientHeight * .585, scene.offsetHeight * .295);
+        pan.scrollLeft += Math.min(0, dx-side) + Math.max(0, dx+side-pan.clientWidth);
+        pan.scrollTop += Math.min(0, dy-above) + Math.max(0, dy+below-pan.clientHeight);
+      }
+      return true;
+    }
+    function finishWalking() {
+      if (!heldKeys.length) return;
+      heldKeys.length = 0;
+      if (nearby) nearby.greetingUntil = performance.now() + 3500;
+      pose(boss, 'stand');
+      controls();
+      pathTimer = setTimeout(hideDirections, 1700);
+    }
+    function hideDirections() {
+      clearTimeout(pathTimer);
+      scene.classList.remove('keyboard-walk');
+    }
+    function keyDown(event) {
+      if (paused || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey ||
+          event.altKey || event.shiftKey || busy() || pan.matches('.dragging')) return;
+      const node = event.target;
+      if (node.isContentEditable || node.closest?.('input, textarea, select, [role=slider], [role=textbox]')) return;
+      if (event.key === 'Enter') {
+        if (!nearby || ![document, document.body, pan, boss.el, talk].includes(node)) return;
+        event.preventDefault();
+        if (!event.repeat) greet();
+        return;
+      }
+      if (!Object.hasOwn(arrows, event.key)) return;
+      event.preventDefault();
+      const direction = arrows[event.key];
+      if (event.repeat && (canWalk() || !heldKeys.includes(direction))) return;
+      // Take over the manager's route without cancelling a colleague's break.
+      if (choosing || target || boss.step) cancel();
+      if (document.activeElement !== pan) pan.focus({preventScroll:true});
+      clearTimeout(pathTimer);
+      scene.classList.add('keyboard-walk');
+      if (!heldKeys.includes(direction)) heldKeys.push(direction);
+      walk(direction, canWalk() ? .14 : .32);
+      sync();
+    }
+    function keyUp(event) {
+      const index = heldKeys.indexOf(arrows[event.key]);
+      if (index < 0) return;
+      if (heldKeys.length === 1) finishWalking();
+      else heldKeys.splice(index, 1);
+    }
+    const moving = () => (canWalk() && heldKeys.length > 0) || actors().some(e => e.step);
     function tick(now) {
       frame = 0;
-      if (paused || busy()) return;
+      if (paused || busy()) return finishWalking();
       // Only limit stride length. Brewing and eating keep their duration
       // even when a busy Mac presents fewer frames during the break.
       const elapsed = Math.max(0, (now-lastFrame)/1000);
       const dt = Math.min(.09, elapsed);
       lastFrame = now;
+      if (dt && canWalk() && heldKeys.length && !walk(heldKeys.at(-1), 3.65 * dt)) finishWalking();
       for (const e of actors()) {
         const step = e.step;
         if (!step) continue;
@@ -145,7 +255,8 @@
           if (step.seconds <= 0) advance(e);
           continue;
         }
-        const held = !e.personal && e !== target && e.hoverUntil > now;
+        const held = !e.personal && e !== target && (e.hoverUntil > now ||
+          (e === nearby && e.greetingUntil > now));
         e.el.classList.toggle('hold-step', held);
         if (held) continue;
         const p = step.points[0], d = P.distance(e.pos,p);
@@ -162,7 +273,8 @@
         if (e === boss || (e === customer && !boss.step)) showRoute(e);
       }
       finishVisit();
-      if (actors().some(e => e.step)) frame = requestAnimationFrame(tick);
+      updateNearby();
+      if (moving()) frame = requestAnimationFrame(tick);
       else schedule(7000);
     }
     function finishVisit() {
@@ -170,7 +282,16 @@
       const colleague = target;
       target = null;
       controls();
-      if (!colleague.el.isConnected) return;
+      openChat(colleague);
+    }
+    function greet() {
+      const colleague = nearby;
+      if (!colleague || busy() || closestColleague() !== colleague) return updateNearby();
+      finishWalking();
+      openChat(colleague);
+    }
+    function openChat(colleague) {
+      if (!colleague.el.isConnected || crew.get(colleague.id) !== colleague) return;
       colleague.el.classList.add('met');
       setTimeout(() => colleague.el.classList.remove('met'), 3200);
       chat(colleague.id);
@@ -186,7 +307,10 @@
       } else rest(e);
     }
     function cancel() {
-      if (!choosing && !target && !boss.step && !customer) return false;
+      const wasWalking = heldKeys.length > 0;
+      finishWalking();
+      hideDirections();
+      if (!choosing && !target && !boss.step && !customer) return wasWalking;
       choosing = false;
       target = null;
       if (customer) returnHome(customer);
@@ -232,9 +356,10 @@
       timer = setTimeout(() => {
         timer = null;
         if (paused || document.hidden || !enabled) return;
-        if (busy() || choosing || target || customer || boss.step || document.activeElement?.id === 'search')
+        if (busy() || choosing || target || customer || boss.step || heldKeys.length || document.activeElement?.id === 'search')
           return schedule(800);
         const available = [...crew.values()].filter(e => e.status !== 'blocked' && e.status !== 'stale'
+          && !(e === nearby && e.greetingUntil > performance.now())
           && !e.el.matches(':hover, :focus-visible, .chosen, .met, [data-talk]'));
         if (!available.length) return schedule(1500);
         const e = available[next % available.length];
@@ -263,7 +388,7 @@
       controls();
       if (paused || busy()) return;
       finishVisit();
-      if (actors().some(e => e.step)) {
+      if (moving()) {
         clearTimeout(timer);
         timer = null;
         if (!frame) {
@@ -305,7 +430,11 @@
     function setPaused(value) {
       if (paused === value) return;
       paused = value;
-      if (value) stopLoop();
+      if (value) {
+        finishWalking();
+        stopLoop();
+        controls();
+      }
       else sync();
     }
     function toggle(on) {
@@ -327,6 +456,7 @@
       window.webkit.messageHandlers.office.postMessage(enabled ? 'animate' : 'still');
     };
     paths.onclick = () => {
+      hideDirections();
       showPaths = !showPaths;
       paths.title = showPaths ? 'Hide walkable paths' : 'Show walkable paths';
       controls();
@@ -340,6 +470,12 @@
       controls();
     };
     stop.onclick = cancel;
+    talk.onclick = greet;
+    document.addEventListener('keydown', keyDown);
+    document.addEventListener('keyup', keyUp);
+    document.addEventListener('pointerdown', finishWalking, true);
+    document.addEventListener('focusin', e => { if (e.target !== pan) finishWalking(); });
+    window.addEventListener('blur', finishWalking);
     scene.addEventListener('click', event => {
       if (paused || (!showPaths && !choosing) || event.target.closest('button') || scene.matches('.split')) return;
       const r = scene.getBoundingClientRect();
@@ -351,7 +487,12 @@
     });
     preference.addEventListener('change', event => toggle(requested && !event.matches));
     document.addEventListener('close', sync, true);
-    document.addEventListener('visibilitychange', () => document.hidden ? stopLoop() : sync());
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        finishWalking();
+        stopLoop();
+      } else sync();
+    });
     rest(boss);
     toggle(enabled);
     return {place, sync, setPaused, serve, visitAgent, cancel, choosing: () => choosing};

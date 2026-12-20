@@ -95,7 +95,10 @@ enum OfficeSmoke {
             // window completely covers the fixture. Only opt in for UI runs.
             if env["TEST_KEEP_VISIBLE"] == "1", let home = env["CODEX_HOME"],
                FileManager.default.fileExists(atPath: home + "/.agenthq-menu-fixture") {
+                // A floating window on an inactive Space is still occluded.
+                window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
                 window.level = .floating
+                window.orderFrontRegardless()
             }
             func check(_ expression: String, _ description: String) async throws {
                 let value = try await office.view.evaluateJavaScript(expression)
@@ -205,11 +208,12 @@ enum OfficeSmoke {
             }
             do {
                 let visitID = env["TEST_VISITS"] == "1" ? menu.model.feed.active.last?.id : nil
+                let loungeID = menu.model.feed.agents.first { $0.state == "idle" }?.id
                 if env["TEST_VISITS"] == "1" {
                     guard !offline, Bundle.main.bundleIdentifier == "local.agenthq.smoketest",
                           let home = env["CODEX_HOME"],
                           FileManager.default.fileExists(atPath: home + "/.agenthq-menu-fixture"),
-                          menu.model.feed.active.count == 2, visitID != nil else {
+                          menu.model.feed.active.count == 2, visitID != nil, loungeID != nil else {
                         throw Failure(message: "TEST_VISITS requires the small menu fixture and --smoke-test")
                     }
                 }
@@ -277,7 +281,9 @@ enum OfficeSmoke {
                         try await chooseLighting("auto")
                     }
                     if env["TEST_MOTION"] == "1" { try await MotionSmoke.run(office: office) }
-                    if let visitID { try await verifyVisits(office: office, agentID: visitID) }
+                    if let visitID, let loungeID {
+                        try await verifyVisits(office: office, agentID: visitID, loungeID: loungeID)
+                    }
                     if env["TEST_THEME"] == "1" {
                         try await verifyLighting("night", "auto")
                         try await chooseLighting("day")
@@ -419,7 +425,7 @@ enum OfficeSmoke {
     }
 
     // Exercise the real WebKit message handler, intercepting the handoff before any chat opens.
-    private static func verifyVisits(office: LocalOffice, agentID: String) async throws {
+    private static func verifyVisits(office: LocalOffice, agentID: String, loungeID: String) async throws {
         let defaults = UserDefaults.standard
         let still = defaults.object(forKey: "OfficeStill")
         let look = defaults.object(forKey: "ManagerLook")
@@ -437,6 +443,8 @@ enum OfficeSmoke {
         const pressed = button => button.getAttribute('aria-pressed') === 'true';
         const boss = one('#boss'), cancel = one('#cancel-walk'), motion = one('#motion');
         const target = one('.agent[data-id="' + agentID + '"]'), modal = one('#modal');
+        const key = (node, key, type = 'keydown', repeat = false) => node.dispatchEvent(
+          new KeyboardEvent(type, {key, code:key, repeat, bubbles:true, cancelable:true}));
         async function until(predicate, timeout = 6000) {
           const end = performance.now() + timeout;
           do {
@@ -449,7 +457,7 @@ enum OfficeSmoke {
         func run(_ script: String) async throws {
             let result = try await office.view.callAsyncJavaScript(
                 helpers + "\n" + script + "\nreturn 'pass';",
-                arguments: ["agentID": agentID], contentWorld: .page)
+                arguments: ["agentID": agentID, "loungeID": loungeID], contentWorld: .page)
             guard result as? String == "pass" else {
                 throw Failure(message: result as? String ?? "Missing visit test result")
             }
@@ -469,6 +477,55 @@ enum OfficeSmoke {
         if (!await until(() => !document.hidden && !one('dialog[open]')))
           return document.hidden ? 'test window is occluded' : 'unexpected dialog remained open';
         if (!target || !one('#boss #boss-status')?.textContent.trim()) return 'manager or colleague missing';
+        const pan = one('.pan'), nearby = one('button#nearby-chat'), search = one('#search');
+        if (!nearby) return 'missing nearby chat button';
+        const tap = (node, name) => {
+          const unhandled = key(node, name);
+          key(node, name, 'keyup');
+          return unhandled;
+        };
+        const x = () => parseFloat(boss.style.left) * .2;
+        const y = () => parseFloat(boss.style.top) * .128;
+        const P = window.OfficePaths, moving = pressed(motion);
+        pan.focus({preventScroll:true});
+        if (!cancel.hidden) cancel.click();
+        if (moving && x() < 12) {
+          const start = x();
+          key(pan, 'ArrowRight');
+          const walked = await until(() => x() > start + .4);
+          key(pan, 'ArrowRight', 'keyup');
+          if (!walked) return 'holding an arrow did not move the manager';
+          const stop = x();
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+          if (x() !== stop || boss.matches('.walking')) return 'manager kept moving after keyup';
+        }
+        // Fixed steps remove timer dependence. A combined preview run starts at the counter.
+        if (moving) motion.click();
+        for (let i=0; i<5 && y()>P.aisle+.01; i++) tap(document, 'ArrowUp');
+        for (let i=0; i<40; i++) tap(document, 'ArrowRight');
+        if (Math.abs(x()-P.counter[0]) > .01 || Math.abs(y()-P.aisle) > .01 || !nearby.hidden)
+          return 'right arrow did not stop at the end of the aisle';
+        for (let i=0; i<20 && nearby.hidden; i++) tap(document, 'ArrowLeft');
+        if (nearby.hidden || nearby.disabled || nearby.dataset.id !== loungeID)
+          return 'approaching the lounge did not identify its occupant';
+        const position = boss.style.left;
+        search.focus({preventScroll:true});
+        if (!tap(search, 'ArrowRight') || !tap(search, 'Enter') || document.activeElement !== search ||
+            boss.style.left !== position) return 'office controls intercepted search keys';
+        pan.focus({preventScroll:true});
+        """#)
+        guard chats.isEmpty else { throw Failure(message: "Approaching or searching opened chat") }
+        try await run(#"""
+        const pan = one('.pan');
+        key(pan, 'Enter');
+        key(pan, 'Enter', 'keydown', true);
+        key(pan, 'Enter', 'keyup');
+        """#)
+        try await waitForBridge("Expected one native chat for the nearby lounge occupant") { chats == [loungeID] }
+        chats.removeFirst() // Leave any extra handoffs for the cancellation check below.
+        if moving { try await run("motion.click();") }
+        print("Verified arrow movement, aisle limits, nearby chat with Enter and independent search keys.")
+        try await run(#"""
         const paths = one('#paths'), visit = one('#visit');
         paths.click();
         if (!pressed(paths) || !one('.scene.show-paths') || !one('#all-paths').getTotalLength())

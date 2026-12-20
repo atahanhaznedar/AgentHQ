@@ -131,7 +131,8 @@
             class="pan"
             tabindex="0"
             role="region"
-            aria-label="Office map. Use the arrow keys to pan and Tab to reach each agent."
+            aria-label="Office map. Arrow keys move your character. Press Enter to chat with a nearby colleague. Tab focuses each colleague."
+            aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown Enter"
           >
             <div class="scene">
               <img
@@ -167,7 +168,12 @@
           <button id="appearance" aria-haspopup="dialog" title="Choose your character"><img id="my-face" alt="">You <span data-icon="chevron-down"></span></button>
           <button id="visit" aria-pressed="false"><span data-icon="messages-square"></span>Visit &amp; chat</button>
           <button id="break" aria-haspopup="dialog"><span data-icon="coffee"></span>Café</button>
-          <span id="walk-note" role="status"></span>
+          <div id="walk-prompt" aria-live="polite" aria-atomic="true">
+            <span id="walk-note"></span>
+            <button type="button" id="nearby-chat" hidden aria-keyshortcuts="Enter">
+              <span data-icon="messages-square"></span><span id="nearby-name"></span><kbd>Enter ↵</kbd>
+            </button>
+          </div>
           <button id="cancel-walk" hidden aria-label="Cancel activity" title="Cancel activity (Esc)" data-icon="x"></button>
           <button id="paths" aria-pressed="false" title="Show walkable paths">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><path d="M9 6h9a3 3 0 0 1 0 6H6a3 3 0 0 0 0 6h9"/></svg>Paths

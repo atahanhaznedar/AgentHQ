@@ -92,8 +92,9 @@
   outline: 3px solid var(--green);
   outline-offset: 2px;
 }
-.scene .person:is(:hover, :focus-visible, .chosen, .met) .figure,
+.scene .person:is(:hover, :focus-visible, .chosen, .met, .nearby) .figure,
 .scene.select-person .agent .figure { filter: drop-shadow(0 0 3px #fff) drop-shadow(0 0 6px #00a688); }
+.agent.nearby .tag { outline: 2px solid #0da184; outline-offset: 1px; }
 .paused .person *, .hold-step *, body:has(dialog[open]) .person * { animation-play-state: paused !important; }
 .still .person * { animation: none !important; }
 #boss-status {
@@ -111,6 +112,8 @@
   box-shadow: 0 2px 6px #28180f33;
 }
 #boss-status::before { content: '★'; color: #ffce76; margin-right: .4em; }
+.keyboard-walk #boss-status { white-space: nowrap; }
+.keyboard-walk #boss-status::after { content: attr(data-turns); margin-left: .5em; color: #ffda92; }
 #boss:not(.roaming) #boss-status { bottom: 83%; left: 21%; }
 #boss.at-edge #boss-status { left: auto; right: 0; translate: 0; }
 .scene.select-person #boss { pointer-events: none; opacity: .63; }
@@ -136,6 +139,7 @@
   stroke-width: .075;
   stroke-dasharray: .045 .17;
 }
+.keyboard-walk #all-paths { opacity: .76; }
 .show-paths #all-paths { opacity: .95; }
 .show-paths { cursor: crosshair; }
 #route-line { stroke: #fff4ad; stroke-width: .088; stroke-dasharray: .13 .13; }
@@ -170,11 +174,22 @@
 #walkbar button:is(:hover,:focus-visible), .visit-options button:is(:hover,:focus-visible) { box-shadow: inset 0 0 0 1.5px var(--green); }
 #walkbar button[aria-pressed=true], #walkbar #visit[aria-pressed=true] { color: #fff; background: #08775e; }
 #walkbar #cancel-walk { width: 32px; }
-#walk-note {
+#walk-prompt {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  min-width: 0;
   flex: 1;
+}
+#walkbar #nearby-chat { background: #08735c; color: white; min-width: 0; max-width: 100%; }
+#walkbar #nearby-chat:hover { background: #075844; }
+#nearby-chat kbd { flex-shrink: 0; color: white; border-color: #ffffff70; background: #ffffff18; padding-inline: 5px; }
+#walk-note, #nearby-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+#walk-note {
   font-size: 12px;
   font-weight: 650;
   color: var(--secondary);
@@ -217,7 +232,6 @@
 @media (max-width: 680px) {
   #walkbar { gap: 3px; flex-wrap: wrap; }
   #walkbar button { padding: 0 6px; font-size: 12px; }
-  #walk-note { order: 2; flex-basis: 100%; text-align: center; }
-  #walk-note:empty { display: none; }
+  #walk-prompt { order: 2; flex-basis: 100%; justify-content: center; }
   .portrait-list { grid-template-columns: repeat(4,minmax(0,1fr)); }
 }

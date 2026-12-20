@@ -58,6 +58,51 @@
   function nearest(p) {
     return segments.map(edge => project(p, edge)).reduce((best,q) => distance(p,q)<distance(p,best) ? q : best);
   }
+
+  // For keyboard movement, join touching collinear edges once. A long key
+  // press can pass several junctions, while gaps in a corridor remain walls.
+  const corridors = [0, 1].map(axis => {
+    const parts = segments.filter(([a,b]) => a[axis] !== b[axis])
+      .map(([a,b]) => ({fixed: a[1-axis], min: Math.min(a[axis], b[axis]), max: Math.max(a[axis], b[axis])}))
+      .sort((a,b) => a.fixed - b.fixed || a.min - b.min);
+    const runs = [];
+    for (const part of parts) {
+      const last = runs[runs.length-1];
+      if (last && last.fixed === part.fixed && last.max === part.min) last.max = part.max;
+      else runs.push(part);
+    }
+    return runs;
+  });
+  const headings = {left: [0,-1], right: [0,1], up: [1,-1], down: [1,1]};
+  const contains = (run, v) => run.min <= v && v <= run.max;
+  function steer(position, direction, step) {
+    if (!(step > 0) || !Array.isArray(headings[direction])) return position;
+    const [axis, sign] = headings[direction], cross = 1 - axis;
+    const next = position.slice();
+    const across = corridors[cross].find(run =>
+      run.fixed === position[axis] && contains(run, position[cross]));
+    let turn, gap = .45;
+    for (const run of corridors[axis]) {
+      if (!contains(run, position[axis])) continue;
+      if (position[axis] === (sign > 0 ? run.max : run.min)) continue;
+      const offset = run.fixed - position[cross];
+      if (offset === 0) {
+        next[axis] = clamp(position[axis] + sign * step, run.min, run.max);
+        return next;
+      }
+      if (Math.abs(offset) <= gap && across && contains(across, run.fixed)) {
+        turn = run.fixed;
+        gap = Math.abs(offset);
+      }
+    }
+    // Align along the connected cross aisle only. Stop at the corner so
+    // even a large reduced-motion step cannot take a diagonal shortcut.
+    if (turn !== undefined) {
+      // Avoid spending a full frame closing a floating-point rounding gap.
+      next[cross] = gap <= step + 1e-12 ? turn : position[cross] + Math.sign(turn - position[cross]) * step;
+    }
+    return next;
+  }
   // Split any occupied edge at the current foot position. A retargeted walk
   // therefore always starts where the previous walk stopped, even mid-stride.
   function route(from, to) {
@@ -92,7 +137,7 @@
     for (let p=b; p!==a; p=prev.get(p)) steps.unshift(p);
     return steps;
   }
-  const api = Object.freeze({segments, places, seats, lounge, nearest, distance, route, manager, counter, aisle});
+  const api = Object.freeze({segments, places, seats, lounge, nearest, distance, route, steer, manager, counter, aisle});
   if (typeof module !== 'undefined') module.exports = api;
   else window.OfficePaths = api;
 })();

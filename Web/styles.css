@@ -1362,7 +1362,7 @@ body:not(.expanded):has(#overview[hidden]) main {
   .search {
     width: 200px;
   }
-  kbd {
+  .search kbd {
     display: none;
   }
   .project {

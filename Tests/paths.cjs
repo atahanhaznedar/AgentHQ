@@ -106,4 +106,68 @@ for (const edge of P.segments) {
   const steps = P.route(from, to);
   assert(steps.length === 1 && same(steps[0], to), 'Should reverse directly inside ' + edge);
 }
-console.log('Verified', stops.length ** 2, 'routes and', P.segments.length, 'walkways clear of furniture.');
+
+// A keyboard step may span multiple straight edges, but must be safe to
+// interpolate as a single line. This includes the larger reduced-motion step.
+let keySteps = 0;
+function move(p, direction, step) {
+  const start = p.slice();
+  const next = P.steer(p, direction, step);
+  assert.deepEqual(p, start, 'Steering mutated its start point');
+  assert(same(P.nearest(next), next), 'Steering left the floor graph');
+  assert(P.distance(p, next) <= step + 1e-8, 'Exceeded key step');
+  const path = [p, ...P.route(p, next)];
+  assert([0, 1].some(axis => path.every(q => q[axis] === p[axis])), 'Steering cut a corner');
+  keySteps++;
+  return next;
+}
+for (const p of stops) {
+  for (const direction of ['left', 'right', 'up', 'down']) {
+    for (const step of [.01, .35, 1, 20]) move(p, direction, step);
+  }
+}
+
+// Begin each turn a little short of its centre, as when changing keys
+// during a walk. Start at the manager's actual position for the middle desk.
+function approach(p, goal, direction, stride) {
+  while (!same(p, goal)) {
+    const remaining = P.distance(p, goal);
+    const next = move(p, direction, Math.min(stride, remaining));
+    assert(P.distance(next, goal) < remaining, 'Cannot steer ' + direction + ' to ' + goal);
+    p = next;
+  }
+  return p;
+}
+const middle = P.places[1].guest;
+assert.deepEqual(move(P.manager, 'up', 1), [middle[0], P.aisle]);
+assert.deepEqual(move([middle[0] + .42, P.aisle], 'up', .1), [middle[0] + .42 - .1, P.aisle]);
+for (const stride of [.08, .35, 1]) {
+  for (const {guest} of P.places) {
+    const east = guest === P.places[6].guest;
+    const x = east ? P.places[5].guest[0] : guest[0];
+    let p = P.manager;
+    if (x !== middle[0]) {
+      const sign = Math.sign(x - p[0]);
+      p = approach(p, [x - sign * .24, P.aisle], sign > 0 ? 'right' : 'left', stride);
+    }
+    if (east) {
+      p = approach(p, [x, 3.68], 'up', stride);
+      p = approach(p, [guest[0] - .2, 3.68], 'right', stride);
+    }
+    approach(p, guest, guest[1] > p[1] ? 'down' : 'up', stride);
+  }
+}
+
+const outbound = move(P.manager, 'right', .83);
+assert(same(move(outbound, 'left', .83), P.manager), 'Could not reverse through an intersection');
+for (const [stop, direction] of [
+  [P.counter, 'down'], [P.counter, 'right'], [P.places[0].foot, 'left'],
+  [P.places[5].foot, 'right'], // parallel meeting aisle nearby, no connecting turn
+  [[middle[0] + .48, P.aisle], 'up'], [[9.3, P.aisle], 'down']
+]) {
+  let p = stop;
+  for (let i = 0; i < 10; i++) p = move(p, direction, .23);
+  assert.deepEqual(p, stop, 'Blocked key caused drift at ' + stop);
+}
+console.log('Verified', stops.length ** 2, 'routes,', keySteps, 'keyboard steps and',
+  P.segments.length, 'walkways clear of furniture.');

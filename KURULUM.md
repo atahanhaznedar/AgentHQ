@@ -13,12 +13,16 @@ AgentHQ, Codex’i kurmaz veya senin adına oturum açmaz. Aynı macOS kullanıc
 
 ## Ofiste dolaşma ve ajanları ziyaret etme
 
-**AgentHQ 1.7** ile ofiste 16 farklı çalışan tasarımı ve altın yıldızlı bir yönetici var. Yönetici sensin. Ajan sayısına dahil edilmezsin.
+Altın yıldızlı yönetici sensin. Ajan sayısına dahil edilmezsin. Ofisin altından **You** seçeneğini aç ve karakterini seç. Tercihin bu Mac’te kaydedilir.
 
-1. Ofisin altından **You** seçeneğini aç ve karakterini seç. Tercihin bu Mac’te kaydedilir.
-2. **Paths** ile koridorları göster. İşaretli yola tıkladığında karakterin oraya yürür. Dört ortamda da rotalar mobilyaların çevresinden geçer.
-3. **Visit & chat** düğmesine, ardından bir ajana tıkla. Ajan kartındaki **Walk over & chat** de aynı işi yapar. Masasına ulaştığında sohbet açılır. Ziyareti **Esc** ile iptal edebilirsin. Mesajı yalnızca sen gönderirsin. Hareket kapalıysa yürüyüş atlanır.
-4. Kahve makinesine veya **Café** düğmesine tıkla. Kendini ya da bir ajanı seç. **Espresso** ile çekirdekler öğütülür, kahve demlenir ve süt köpürtülür. **Granola** ile kahvaltı molası başlar. Bu animasyonlar gerçek Codex görevlerini durdurmaz.
+1. **1.7.1** sürümünde yürümek için **← ↑ ↓ →** tuşlarını basılı tut, durmak için bırak. Noktalı yolların kesiştiği yerlerde dönebilirsin. Animasyon kapalıysa her basışta bir adım atarsın. Arama kutusundan çıkmak için **Esc** tuşuna bas.
+2. Bir ajana yaklaşınca çevresi aydınlanır ve **Chat with** düğmesinde adı görünür. **Enter** tuşuna bas veya düğmeye tıkla. O ajanın Codex sohbeti açılır. Yanından geçerken sohbet açılmaz. Mesajı yalnızca sen gönderirsin.
+
+Fareyle de dolaşabilirsin.
+
+1. **Paths** ile koridorları göster. İşaretli yola tıkladığında karakterin oraya yürür. Dört ortamda da rotalar mobilyaların çevresinden geçer.
+2. **Visit & chat** düğmesine, ardından bir ajana tıkla. Ajan kartındaki **Walk over & chat** de aynı işi yapar. Masasına ulaştığında sohbet açılır. Ziyareti **Esc** ile iptal edebilir veya bir yön tuşuyla kontrolü devralabilirsin. Hareket kapalıysa yürüyüş atlanır.
+3. Kahve makinesine veya **Café** düğmesine tıkla. Kendini ya da bir ajanı seç. **Espresso** ile çekirdekler öğütülür, kahve demlenir ve süt köpürtülür. **Granola** ile kahvaltı molası başlar. Bu animasyonlar gerçek Codex görevlerini durdurmaz.
 
 ![AgentHQ’da kahve molası](Docs/barista.png)
 
