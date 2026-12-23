@@ -182,6 +182,7 @@ final class AgentHQ: NSObject, NSApplicationDelegate, NSWindowDelegate {
         app.addItem(withTitle: "Quit AgentHQ", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
         let file = menu("File")
+        file.addItem(withTitle: "New Codex Chat", action: #selector(newChat), keyEquivalent: "n").target = self
         file.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
 
         let edit = menu("Edit")
@@ -215,6 +216,11 @@ final class AgentHQ: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let help = menu("Help")
         add(help, "How AgentHQ Works", "?", .about)
         NSApp.mainMenu = bar
+    }
+
+    @objc private func newChat() {
+        menuBar.close()
+        talk.startChat()
     }
 
     @objc private func showTalk() { menuBar.model.showTalk?(nil) }

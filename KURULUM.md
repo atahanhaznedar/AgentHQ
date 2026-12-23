@@ -16,7 +16,7 @@ AgentHQ, Codex’i kurmaz veya senin adına oturum açmaz. Aynı macOS kullanıc
 Codex’teki her yerel proje için ayrı bir kat var. **Project floors** listesinden veya ofisin üstündeki kat adına tıklayarak kat değiştir. Herhangi bir projeye bağlı olmayan ya da hangi projeye ait olduğu belirlenemeyen konuşmalar en üstteki **Others** katında görünür.
 
 - **Manage** ile panoda, aramada ve sayaçlarda hangi projelerin görüneceğini seç. **Save changes** seçimini Mac’inde saklar. Gizlediğin projeler Codex’te çalışmaya devam eder ve menü çubuğundaki sayıya dahildir.
-- **Start work** seçtiğin proje klasöründe boş bir Codex sohbeti açar. Birden fazla klasör varsa birini seç. Mesajı sen gönderirsin. Codex etkinliği kaydettiğinde ajan katta görünür. **No folder** yazıyorsa Codex’te proje klasörünü kontrol et. **Others** katında **New chat** ile çalışma klasörünü kendin seçebilirsin.
+- **Start work** seçtiğin proje klasöründe boş bir Codex sohbeti açar. Birden fazla klasör varsa birini seç. Mesajı sen gönderirsin. Codex etkinliği kaydettiğinde ajan katta görünür. **No folder** yazıyorsa Codex’te proje klasörünü kontrol et. **Others** katında **New chat** doğrudan boş bir sohbet açar.
 - **Agents** ile o kattaki arşivlenmemiş eski sohbetleri ve alt ajanları da bulabilirsin. Ofiste son etkinlikler görünür. Kalabalık ekipler birden çok odaya ayrılır. Yeşil noktanın yanındaki 4/8, son sekiz ajandan dördünün çalıştığını gösterir.
 
 AgentHQ yeni sohbeti proje klasöründe başlatır ve kat bilgisini bu Mac’te tutar. Codex’in proje ayarlarını değiştirmediği için sohbet, Codex’in kendi kenar çubuğunda farklı bir yerde görünebilir.
@@ -46,10 +46,10 @@ Diğer katlardaki sorular **?** ile işaretlenir. Hareket kapalıysa ayrıntıla
 
 **AgentHQ 1.6** ile sohbet ana uygulamaya eklendi. 1.5 kullanıyorsan robot menüsünden **Check for Updates**, ardından **Update & Restart** seç. Ofis tercihlerin korunur. Ayrı Talk önizlemesini kullandıysan onu kapatıp ana uygulamada **Chat** düğmesini kullan. Dil ve kısayol tercihlerini ana uygulamada ayarlayabilirsin. Uygulamadan çıkmadan veya güncellemeden önce devam eden işleri bitir ve taslaklarını kaydet.
 
-1. Menü çubuğundan **Chat**, ajan ayrıntılarından **Open chat** seç veya panelde **⌘J** tuşlarına bas. Kalem simgesiyle seçtiğin klasörde yeni bir Codex sohbeti de başlatabilirsin.
+1. Menü çubuğundan **Chat**, ajan ayrıntılarından **Open chat** seç veya panelde **⌘J** tuşlarına bas. **⌘N** ile doğrudan yazmaya başla. İlk mesajı **⌘Return** ile gönderdiğinde Codex sohbeti salt okunur olarak başlatır. Dosyalar üzerinde çalışmak için göndermeden önce **Add folder** ile klasör ekleyebilirsin.
 2. Mesajını yaz veya mikrofonu basılı tut. macOS ilk kullanımda mikrofon ve konuşma tanıma izni isteyebilir. İzin verdikten sonra tekrar basılı tut. Taslağını kontrol et ve **Send** ile gönder. Bu işlem mevcut Codex hesabının kullanım sınırlarına tabidir ve gerçek bir işlem başlatabilir.
 3. Ayarlardan Türkçe veya İngilizceyi, sesli yanıtı ve basılı tutarak konuşma kısayolunu seçebilirsin. Cihazda tanıma yoksa Apple üzerinden çevrimiçi tanımaya ayrıca izin vermen gerekir. Bu durumda ses Apple’a gönderilebilir.
-4. AgentHQ’nun yönettiği iş sürerken **Steer** ile ek talimat yollayabilir, **Stop task** ile durdurabilirsin. Başka bir uygulamada çalışan iş için taslağı kopyala veya görev tamamlandıktan sonra sohbeti yenile. Alt ajanlarda **Message lead** ile ana sohbet için bir taslak oluşturabilirsin. Mesajı sen gönderirsin.
+4. AgentHQ’nun yönettiği iş sürerken **Steer** ile ek talimat yollayabilir, **Stop task** ile durdurabilirsin. Başka bir uygulamada çalışan ajana **Queue message** ile mesaj bırakabilirsin. Codex mesajı mevcut turdan sonra işler. Codex boşta olan sohbeti hâlâ kilitli tutuyorsa **Continue in new chat** ile geçmişi ve taslağını ayrı, salt okunur bir sohbete taşıyabilirsin. Göndermeden önce taslağı kontrol et. Alt ajanlarda **Message lead** ile ana sohbet için bir taslak oluşturabilirsin. Mesajı sen gönderirsin.
 
 ## Hangi sayı ne anlama geliyor?
 

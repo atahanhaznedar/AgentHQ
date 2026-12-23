@@ -1509,6 +1509,10 @@ body:not(.expanded):has(#overview[hidden]) main {
     grid-template-columns: 1fr auto;
     gap: 13px 10px;
   }
+  #compose {
+    grid-area: 2/2;
+    justify-self: end;
+  }
   .actions {
     display: contents;
   }
@@ -1530,7 +1534,7 @@ body:not(.expanded):has(#overview[hidden]) main {
   }
   .search {
     grid-area: 2/1/3/-1;
-    width: 100%;
+    width: calc(100% - 48px);
     height: 38px;
   }
   .search input {

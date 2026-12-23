@@ -101,6 +101,8 @@ final class Conversation: ObservableObject, Identifiable {
     @Published var notice: String?
     @Published var active: String?
     @Published var external = false
+    @Published var heldByCodex = false
+    var readOnly = false
     @Published var loading = false
     @Published var sending = false
     @Published var ready = false
@@ -112,7 +114,11 @@ final class Conversation: ObservableObject, Identifiable {
     var streaming = Set<String>()
     var cursor: String?
     @Published var older = false
-    var canSend: Bool { ready && !loading && !sending && !external && leadID == nil && forms.isEmpty }
+    @Published var directory: URL?
+    var isDraft: Bool { id.hasPrefix("draft-") }
+    private var writable: Bool { ready && !loading && !sending && leadID == nil && forms.isEmpty }
+    var canSend: Bool { writable && !external }
+    var canQueue: Bool { writable && external && active == nil && !isDraft }
     init(id: String, name: String, title: String, leadID: String? = nil, projectID: String? = nil) {
         self.id = id
         self.name = name
@@ -174,7 +180,11 @@ final class TalkStore: ObservableObject {
     private var known: [String: Conversation] = [:]
     private var activeOwners = Set<String>()
 
-    init(client: CodexClient, defaults: UserDefaults? = nil) {
+    private let chatDirectory: URL
+
+    init(client: CodexClient, defaults: UserDefaults? = nil, chatDirectory: URL? = nil) {
+        self.chatDirectory = chatDirectory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("AgentHQ/Chats", isDirectory: true)
         self.client = client
         self.defaults = defaults
         client.event = { [weak self] in self?.handle($0, $1) }
@@ -189,7 +199,7 @@ final class TalkStore: ObservableObject {
         }
         client.disconnected = { [weak self] in
             guard let self else { return }
-            for chat in self.sessions {
+            for chat in self.sessions where !chat.isDraft {
                 chat.loaded = false
                 chat.ready = false
                 chat.active = nil
@@ -221,7 +231,8 @@ final class TalkStore: ObservableObject {
             }
         }
         for id in (defaults?.stringArray(forKey: "TalkThreads") ?? []).prefix(12) where UUID(uuidString: id) != nil {
-            _ = register(id, "Codex " + id.suffix(4).uppercased(), "Recent conversation")
+            let chat = register(id, "Codex " + id.suffix(4).uppercased(), "Recent conversation")
+            chat.readOnly = defaults?.stringArray(forKey: "TalkReadOnlyThreads")?.contains(id) == true
         }
     }
 
@@ -235,11 +246,22 @@ final class TalkStore: ObservableObject {
         return chat
     }
 
+    // A blank composer is purely local until the user sends its first message.
+    func compose() {
+        guard !starting else { return }
+        sessions.removeAll { $0.isDraft && !$0.sending && $0.draft.isEmpty && $0.directory == nil }
+        let draft = Conversation(id: "draft-" + UUID().uuidString, name: "Codex", title: "New chat")
+        draft.ready = true
+        sessions.append(draft)
+        select(draft)
+    }
+
     func select(_ chat: Conversation) {
         if let old = selected, old !== chat, old.active == nil { state(old, "idle") }
         selected = chat
         unread.remove(chat.id)
         problem = nil
+        guard !chat.isDraft else { return }
         state(chat, chat.active == nil ? "chat" : "thinking")
         if (!chat.ready || !chat.loaded || externalQuestion?(chat.id) != nil) && !chat.loading && chat.active == nil {
             Task { await self.refresh(chat) }
@@ -254,8 +276,12 @@ final class TalkStore: ObservableObject {
     func route(_ agent: Conversation) {
         guard let id = agent.leadID, UUID(uuidString: id) != nil else { return }
         let chat = register(id, "Codex " + id.suffix(4).uppercased(), agent.title)
-        if chat.draft.isEmpty {
-            chat.draft = "For \(agent.name): " + agent.draft
+        let message = "For \(agent.name): " + agent.draft
+        if !agent.draft.isEmpty || chat.draft.isEmpty {
+            if !chat.draft.hasSuffix(message) {
+                chat.draft += (chat.draft.isEmpty ? "" : "\n\n") + message
+            }
+            agent.draft = ""
         }
         select(chat)
     }
@@ -263,7 +289,9 @@ final class TalkStore: ObservableObject {
     private func remember(_ chat: Conversation) {
         guard chat.leadID == nil, let defaults else { return }
         let old = defaults.stringArray(forKey: "TalkThreads") ?? []
-        defaults.set([chat.id] + old.filter { $0 != chat.id }.prefix(11), forKey: "TalkThreads")
+        let recent = [chat.id] + old.filter { $0 != chat.id }.prefix(11)
+        defaults.set(recent, forKey: "TalkThreads")
+        defaults.set(recent.filter { known[$0]?.readOnly == true }, forKey: "TalkReadOnlyThreads")
     }
 
     func newChat(directory: URL, readOnly: Bool = false) async {
@@ -296,33 +324,38 @@ final class TalkStore: ObservableObject {
     private func createChat(directory: URL, readOnly: Bool, projectID: String? = nil) async -> String? {
         defer { openingTitle = nil }
         do {
-            // The desktop activity index omits an unclassified app-server session.
-            // Stable thread/start accepts cwd. AgentHQ binds the returned UUID locally.
-            var params: Packet = ["cwd": directory.path, "ephemeral": false, "threadSource": "user"]
-            if readOnly { params["sandbox"] = "read-only" }
-            let reply = try await client.request("thread/start", params)
-            guard let thread = reply["thread"] as? Packet, let id = thread["id"] as? String,
-                  UUID(uuidString: id) != nil, known[id] == nil else { throw TalkError.invalid }
-            if let projectID {
-                let expected = directory.resolvingSymlinksInPath().standardizedFileURL.path
-                let roots = [reply["cwd"], thread["cwd"]].compactMap { $0 as? String }
-                guard !roots.isEmpty, roots.allSatisfy({
-                    $0.hasPrefix("/") && URL(fileURLWithPath: $0).resolvingSymlinksInPath().standardizedFileURL.path == expected
-                }), (thread["projectId"] as? String ?? projectID) == projectID else {
-                    problem = "Codex returned a different project or folder. Reopen the floor and try again."
-                    return nil
-                }
-            }
-            let chat = register(id, "Codex " + id.suffix(4).uppercased(), openingTitle ?? directory.lastPathComponent,
-                                projectID: projectID)
-            chat.loaded = true
-            chat.ready = true
+            let chat = try await makeThread(directory: directory, title: openingTitle ?? directory.lastPathComponent,
+                                            readOnly: readOnly, projectID: projectID)
             select(chat)
-            return id
+            return chat.id
         } catch {
             problem = error.localizedDescription
             return nil
         }
+    }
+
+    private func makeThread(directory: URL, title: String, readOnly: Bool, projectID: String? = nil) async throws -> Conversation {
+        // The desktop activity index omits an unclassified app-server session.
+        // Stable thread/start accepts cwd. AgentHQ binds the returned UUID locally.
+        var params: Packet = ["cwd": directory.path, "ephemeral": false, "threadSource": "user"]
+        if readOnly { params["sandbox"] = "read-only" }
+        let reply = try await client.request("thread/start", params)
+        guard let thread = reply["thread"] as? Packet, let id = thread["id"] as? String,
+              UUID(uuidString: id) != nil, known[id] == nil else { throw TalkError.invalid }
+        if projectID != nil || thread["cwd"] != nil || reply["cwd"] != nil {
+            let expected = directory.resolvingSymlinksInPath().standardizedFileURL.path
+            let roots = [reply["cwd"], thread["cwd"]].compactMap { $0 as? String }
+            guard !roots.isEmpty, roots.allSatisfy({
+                $0.hasPrefix("/") && URL(fileURLWithPath: $0).resolvingSymlinksInPath().standardizedFileURL.path == expected
+            }), projectID == nil || (thread["projectId"] as? String ?? projectID) == projectID else {
+                throw TalkError.server(-1, "Codex returned a different project or folder. Check the folder and try again.")
+            }
+        }
+        let chat = register(id, "Codex " + id.suffix(4).uppercased(), title, projectID: projectID)
+        chat.readOnly = readOnly
+        chat.loaded = true
+        chat.ready = true
+        return chat
     }
 
     private func present(_ form: AnswerForm, in chat: Conversation) {
@@ -386,12 +419,7 @@ final class TalkStore: ObservableObject {
                     guard let fresh = pendingForm(current.latest, item: form.item), fresh.turn == form.turn,
                           fresh.fields == form.fields, chat.forms.first === form,
                           externalQuestion?(chat.id) == form.item else { throw TalkError.unavailable }
-                    let nonce = form.id.uuidString.lowercased()
-                    let input: [Packet] = [["type":"text", "text":try form.message()]]
-                    let reply = try await client.request("thread/queue/add", ["threadId":chat.id, "input":input,
-                                                                            "clientUserMessageId":nonce])
-                    guard let queued = reply["queuedSubmission"] as? Packet,
-                          queued["clientUserMessageId"] as? String == nonce else { throw TalkError.invalid }
+                    try await enqueue(form.message(), for: chat, nonce: form.id.uuidString.lowercased())
                 }
                 chat.receipt = "Answer queued in Codex for the next turn. The current turn is still running."
             } else {
@@ -428,17 +456,20 @@ final class TalkStore: ObservableObject {
         return (Conversation.transcript(turns), busy, page["nextCursor"] as? String, turns.first)
     }
 
-    func refresh(_ chat: Conversation, older: Bool = false) async {
-        guard !chat.loading, !chat.sending, chat.active == nil, chat.forms.first?.sending != true else { return }
-        chat.loading = true
-        defer { chat.loading = false }
+    func refresh(_ chat: Conversation, older: Bool = false, polling: Bool = false) async {
+        guard !chat.isDraft, !chat.loading, !chat.sending, chat.active == nil, chat.forms.first?.sending != true else { return }
+        if !polling { chat.loading = true }
+        defer { if !polling { chat.loading = false } }
         do {
             let page = try await history(chat, cursor: older ? chat.cursor : nil)
+            if polling && (Task.isCancelled || chat.loading || chat.sending || !chat.external || !chat.forms.isEmpty) { return }
             if older {
                 let ids = Set(chat.lines.map(\.id))
                 chat.lines = page.lines.filter { !ids.contains($0.id) } + chat.lines
             } else {
-                chat.lines = page.lines
+                if polling, let first = page.lines.first, let index = chat.lines.firstIndex(where: { $0.id == first.id }) {
+                    chat.lines.replaceSubrange(index..., with: page.lines)
+                } else { chat.lines = page.lines }
                 chat.external = page.busy || isBusyElsewhere?(chat.id) == true
                 if chat.external, chat.leadID == nil, let key = externalQuestion?(chat.id),
                    let form = pendingForm(page.latest, item: key) {
@@ -455,13 +486,89 @@ final class TalkStore: ObservableObject {
                 }
                 chat.ready = true
             }
-            chat.cursor = page.cursor
-            chat.older = page.cursor != nil
-            chat.notice = nil
+            if !polling {
+                chat.cursor = page.cursor
+                chat.older = page.cursor != nil
+                chat.notice = chat.heldByCodex && !chat.external ? TalkError.owned.localizedDescription : nil
+            }
         } catch {
+            if polling { return }
             if !older { chat.ready = false }
             chat.notice = error.localizedDescription
         }
+    }
+
+    private func sendFirst(_ draft: Conversation, message: String) async throws {
+        guard sessions.contains(where: { $0 === draft }) else { return }
+        let directory = draft.directory ?? chatDirectory
+        if draft.directory == nil {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+        }
+        let title = String(message.prefix(54)).replacingOccurrences(of: "\n", with: " ")
+        let chat = try await makeThread(directory: directory, title: title, readOnly: draft.directory == nil)
+        chat.draft = draft.draft
+        chat.directory = draft.directory
+        sessions.removeAll { $0 === draft }
+        if selected === draft { select(chat) }
+        await send(chat)
+    }
+
+    // A loaded, idle desktop thread can still be locked for writing. Never
+    // take over the writer or silently deliver a message to another thread.
+    func continueInNewChat(_ original: Conversation) async {
+        guard selected === original, original.heldByCodex, original.canSend, original.active == nil,
+              known[original.id] === original else { return }
+        original.sending = true
+        defer { original.sending = false }
+        do {
+            let reply = try await client.request("thread/fork", [
+                "threadId": original.id, "threadSource": "user", "excludeTurns": true,
+                "sandbox": "read-only", "deferGoalContinuation": true
+            ])
+            guard let thread = reply["thread"] as? Packet, let id = thread["id"] as? String,
+                  UUID(uuidString: id) != nil, known[id] == nil else { throw TalkError.invalid }
+            let copy = register(id, "Codex " + id.suffix(4).uppercased(), "Copy · " + original.title)
+            copy.readOnly = true
+            copy.loaded = true
+            copy.draft = original.draft
+            original.draft = ""
+            remember(copy)
+            await refresh(copy)
+            if copy.ready { copy.receipt = "History copied. Review your draft and press Send." }
+            if selected === original { select(copy) }
+            else { unread.insert(id) }
+        } catch { original.notice = error.localizedDescription }
+    }
+
+    private func enqueue(_ text: String, for chat: Conversation, nonce: String) async throws {
+        let input: [Packet] = [["type":"text", "text":text]]
+        let reply = try await client.request("thread/queue/add", ["threadId":chat.id, "input":input,
+                                                                 "clientUserMessageId":nonce])
+        guard let queued = reply["queuedSubmission"] as? Packet,
+              queued["clientUserMessageId"] as? String == nonce else { throw TalkError.invalid }
+    }
+
+    func queueMessage(_ chat: Conversation) async {
+        let message = chat.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard chat.canQueue, selected === chat, known[chat.id] === chat,
+              !message.isEmpty, message.utf8.count <= 32000 else { return }
+        chat.sending = true
+        chat.notice = nil
+        defer { chat.sending = false }
+        do {
+            let page = try await history(chat)
+            guard page.busy || isBusyElsewhere?(chat.id) == true else {
+                chat.external = false
+                chat.notice = "The turn finished. Review your message and press Send."
+                return
+            }
+            guard externalQuestion?(chat.id) == nil else { throw TalkError.unavailable }
+            try await enqueue(message, for: chat, nonce: UUID().uuidString.lowercased())
+            chat.receipt = "Queued for the next turn · " + String(message.prefix(80))
+            if chat.draft.trimmingCharacters(in: .whitespacesAndNewlines) == message { chat.draft = "" }
+            remember(chat)
+        } catch { chat.notice = error.localizedDescription }
     }
 
     func send(_ chat: Conversation) async {
@@ -474,6 +581,10 @@ final class TalkStore: ObservableObject {
         let input: [Packet] = [["type": "text", "text": message]]
         let nonce = UUID().uuidString.lowercased()
         do {
+            if chat.isDraft {
+                try await sendFirst(chat, message: message)
+                return
+            }
             if let target {
                 let reply = try await client.request("turn/steer", ["threadId": chat.id, "expectedTurnId": target,
                               "input": input, "clientUserMessageId": nonce])
@@ -486,7 +597,17 @@ final class TalkStore: ObservableObject {
                         throw TalkError.busy
                     }
                     if !chat.loaded {
-                        let reply = try await client.request("thread/resume", ["threadId": chat.id, "excludeTurns": true])
+                        var params: Packet = ["threadId": chat.id, "excludeTurns": true]
+                        if chat.readOnly { params["sandbox"] = "read-only" }
+                        let reply: Packet
+                        do {
+                            reply = try await client.request("thread/resume", params)
+                        } catch TalkError.owned {
+                            chat.heldByCodex = true
+                            chat.notice = TalkError.owned.localizedDescription
+                            return
+                        }
+                        chat.heldByCodex = false
                         guard let thread = reply["thread"] as? Packet, thread["id"] as? String == chat.id,
                               (thread["status"] as? Packet)?["type"] as? String != "active"
                         else { throw TalkError.busy }
@@ -494,6 +615,7 @@ final class TalkStore: ObservableObject {
                     }
                 }
                 chat.lastReply = ""
+                chat.receipt = nil
                 activeOwners.insert(chat.id)
                 let reply = try await client.request("turn/start", ["threadId": chat.id, "input": input,
                                                                      "clientUserMessageId": nonce])
@@ -506,7 +628,7 @@ final class TalkStore: ObservableObject {
         } catch {
             if chat.active == nil { activeOwners.remove(chat.id) }
             chat.notice = error.localizedDescription
-            if chat.active == nil { chat.ready = false }
+            if chat.active == nil && !chat.isDraft && !chat.external { chat.ready = false }
         }
     }
 
@@ -519,7 +641,7 @@ final class TalkStore: ObservableObject {
     }
 
     func state(_ chat: Conversation, _ value: String, _ preview: String = "") {
-        onState?(chat.id, value, preview)
+        if !chat.isDraft { onState?(chat.id, value, preview) }
     }
 
     private func handle(_ method: String, _ params: Packet) {

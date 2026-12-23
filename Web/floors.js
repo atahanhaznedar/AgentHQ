@@ -80,10 +80,11 @@
       online = isLive;
       const f = current();
       const available = !f.id || f.roots.some(r => r.available);
-      start.disabled = !online || !available || launching;
+      start.disabled = (!!f.id && !online) || !available || launching;
+      $('#compose').disabled = launching;
       $('#start-label').textContent = launching ? 'Opening…' : !available ? 'No folder' : f.id ? 'Start work' : 'New chat';
       start.title = !available ? 'No local project folder is available' :
-        f.id ? 'Start a Codex chat in ' + f.name : 'Choose a working folder for a new Codex chat';
+        f.id ? 'Start a Codex chat in ' + f.name : 'New Codex chat (⌘N)';
       $('#floor-roster').disabled = !online;
       $('#floor-roster').setAttribute('aria-label', 'All agents on ' + f.name + ', including older chats');
       $('#floor-switcher').disabled = !source;
@@ -166,18 +167,20 @@
     $('#manage-floors').onclick = manage;
 
     async function launch(f, root) {
-      if (!online || launching || selected !== f.id) return;
+      if (launching || (f.id && (!online || selected !== f.id))) return;
       launching = true;
       render(online);
       try {
         await post(f.id ? 'start:' + f.id + ':' + root.index + ':' + f.revision : 'new-chat');
       } catch {
-        notify('Could not open this folder. Check the project in Codex and try again.');
+        notify(f.id ? 'Could not open this folder. Check the project in Codex and try again.' :
+          'Finish the current chat action and try again.');
       } finally {
         launching = false;
         render(online);
       }
     }
+    $('#compose').onclick = () => launch(others);
     start.onclick = () => {
       const f = current();
       if (!f.id || f.roots.length === 1) return launch(f, f.roots[0]);

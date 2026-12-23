@@ -3,14 +3,15 @@ import Foundation
 typealias Packet = [String: Any]
 
 enum TalkError: Error, LocalizedError {
-    case missing, disconnected, timeout, invalid, busy, duplicate, unavailable, server(Int, String)
+    case missing, disconnected, timeout, invalid, busy, owned, duplicate, unavailable, server(Int, String)
     var errorDescription: String? {
         switch self {
         case .missing: return "Install the Codex CLI and sign in to use chat."
         case .disconnected: return "Connection lost. Refresh the conversation before sending again."
         case .timeout: return "No confirmation from Codex. Refresh to check delivery."
         case .invalid: return "Unexpected reply. Check your Codex CLI version."
-        case .busy: return "Another Codex client is working here. Use that client or refresh when it finishes."
+        case .busy: return "Another Codex client is working here. Queue a message for its next turn."
+        case .owned: return "Codex still has this chat open. Retry after it releases the chat, or continue with a read-only copy of its history."
         case .duplicate: return "Already sending a message."
         case .unavailable: return "This session is unavailable. Refresh or choose another conversation."
         case .server(_, let message): return message
@@ -184,6 +185,10 @@ final class CodexClient {
         } else if let id = object["id"] as? Int, let continuation = pending.removeValue(forKey: id) {
             if let error = object["error"] as? Packet {
                 let text = (error["message"] as? String ?? "").lowercased()
+                if text.contains("already has an active writer") {
+                    continuation.resume(throwing: TalkError.owned)
+                    return
+                }
                 let message: String
                 if text.contains("auth") || text.contains("login") { message = "Sign in to Codex and refresh." }
                 else if text.contains("active turn") { message = "This turn changed. Refresh to check delivery." }

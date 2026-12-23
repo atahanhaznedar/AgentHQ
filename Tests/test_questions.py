@@ -26,6 +26,10 @@ class Provider(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         if self.server.started.is_set():
             if self.server.completed.is_set():
+                if self.server.resume:
+                    self.respond("res3", dict(type="message", role="assistant", phase="final_answer", id="msg_followup",
+                                              content=[dict(type="output_text", text="Continuing")]))
+                    return
                 self.server.stop.wait(12)
                 return
             self.server.completed.set()
@@ -58,9 +62,10 @@ def run():
         subprocess.run(["xcrun", "swiftc", "-module-cache-path", os.getenv("SWIFT_MODULECACHE_PATH", build+"/modules"),
                         "-swift-version", "5", "-parse-as-library", "Source/CodexClient.swift",
                         "Source/TalkStore.swift", "Tests/Questions.swift", "-o", probe], cwd=ROOT, check=True)
-        for mode in ("live", "queue"):
+        for mode in ("live", "queue", "message"):
             with tempfile.TemporaryDirectory() as home, http.server.ThreadingHTTPServer(('127.0.0.1', 0), Provider) as server:
                 server.started, server.stop = threading.Event(), threading.Event()
+                server.resume = mode == "live"
                 server.completed = threading.Event()
                 server.release = Path(home) / "finish"
                 threading.Thread(target=server.serve_forever, daemon=True).start()

@@ -33,24 +33,26 @@ enum TalkUI {
                                office: @escaping () -> LocalOffice?) {
         guard CommandLine.arguments.contains("--live") else { exit(2) }
         Task { @MainActor in
-            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("AgentHQ-Check-" + UUID().uuidString)
             var created: Conversation?
             var passed = false
             let store = host.store
             UserDefaults.standard.removeObject(forKey: "TalkThreads")
             func sleep(_ ms: UInt64) async throws { try await Task.sleep(nanoseconds: ms * 1_000_000) }
             do {
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
                 menu.model.showTalk?(nil)
                 try await sleep(600)
                 try check(host.testWindow?.isVisible == true && office() == nil, "menu chat opens without dashboard")
-                await store.newChat(directory: folder, readOnly: true)
-                guard let chat = store.selected else { throw Failure(message: store.problem ?? "no session") }
+                host.startChat()
+                try await sleep(250)
+                guard let draft = store.selected else { throw Failure(message: "no composer") }
+                try check(draft.isDraft && draft.directory == nil && draft.canSend && host.testWindow?.attachedSheet == nil,
+                          "New chat is ready without a folder picker")
+                let code = "Merhaba-" + String(UUID().uuidString.prefix(6))
+                draft.draft = "This is a chat transport test. No tools, no files, no other agents. Reply with exactly \(code)"
+                await store.send(draft)
+                guard let chat = store.selected, !chat.isDraft else { throw Failure(message: draft.notice ?? "no thread") }
                 created = chat
                 current.withLock { $0 = chat.id }
-                let code = "Merhaba-" + String(UUID().uuidString.prefix(6))
-                chat.draft = "This is a chat transport test. No tools, no files, no other agents. Reply with exactly \(code)"
-                await store.send(chat)
                 try check(chat.draft.isEmpty, chat.notice ?? "signed app connected to Codex")
                 for _ in 0..<900 {
                     if chat.active == nil { break }
@@ -106,10 +108,9 @@ enum TalkUI {
                 do {
                     _ = try await store.client.request("thread/archive", ["threadId": created.id])
                     print("Archived only the UI test conversation.")
-                } catch { print("Test conversation could not be archived.") }
+                } catch { print("Test conversation could not be archived.", created.id); passed = false }
             }
             UserDefaults.standard.removeObject(forKey: "TalkThreads")
-            try? FileManager.default.removeItem(at: folder)
             fflush(stdout)
             if !passed { host.stop(); exit(1) }
             NSApp.terminate(nil)

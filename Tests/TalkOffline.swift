@@ -80,6 +80,19 @@ struct TalkOffline {
 
     static func main() async {
         if CommandLine.arguments.contains("--stdio") { fixture(); return }
+        let unavailable = TalkStore(client: CodexClient(executable: root.appendingPathComponent("missing-cli")),
+                                    chatDirectory: root)
+        unavailable.compose()
+        unavailable.compose()
+        let draft = unavailable.selected!
+        precondition(draft.canSend && draft.directory == nil && unavailable.sessions.count == 1)
+        draft.draft = "Keep this draft"
+        unavailable.compose()
+        precondition(unavailable.sessions.count == 2)
+        unavailable.select(draft)
+        await unavailable.send(draft)
+        precondition(draft.canSend && draft.notice != nil && draft.draft == "Keep this draft")
+        print("PASS blank composer works offline, failed start preserves draft")
         let client = CodexClient(executable: Bundle.main.executableURL!)
         let store = TalkStore(client: client)
         defer { client.close() }
@@ -94,7 +107,10 @@ struct TalkOffline {
         await store.send(main)
         precondition(main.draft == "Hold this draft" && main.active == nil)
         print("PASS external session guarded and private events excluded")
+        precondition(main.canQueue)
         busy = false
+        await store.queueMessage(main)
+        precondition(main.canSend && main.draft == "Hold this draft" && main.notice != nil)
         await store.refresh(main)
         precondition(main.canSend)
         let first = Task { await store.send(main) }

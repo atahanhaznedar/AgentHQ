@@ -45,6 +45,16 @@ final class TalkHost: NSObject, NSWindowDelegate, ObservableObject {
                   let key = questions[chat.id], key != chat.forms.first?.item else { return }
             Task { await store.refresh(chat) }
         }.store(in: &subscriptions)
+        // An idle conversation may start working in the desktop app while
+        // its AgentHQ window is open. Keep the primary action in sync.
+        model.$feed.map { feed in
+            Set(feed.agents.filter { $0.active || $0.state == "stale" }.map(\.id))
+        }.removeDuplicates().receive(on: RunLoop.main).sink { [weak store] busy in
+            guard let store, store.visible, let chat = store.selected, !chat.isDraft,
+                  chat.active == nil, !chat.sending, !chat.loading, chat.forms.isEmpty,
+                  !chat.external, busy.contains(chat.id) else { return }
+            Task { await store.refresh(chat) }
+        }.store(in: &subscriptions)
         voice.state = { [weak store] in store?.state($0, $1) }
         store.$unread.combineLatest(store.$waiting, store.$asking).receive(on: RunLoop.main).sink { [weak model] unread, waiting, asking in
             model?.chatCount = unread.union(waiting).union(asking).count
@@ -87,8 +97,11 @@ final class TalkHost: NSObject, NSWindowDelegate, ObservableObject {
 
     func show(_ id: String?) {
         if !store.starting {
-            if let id, let agent = model.feed.agents.first(where: { $0.id == id }) { choose(agent) }
-            else if let chat = store.selected { store.select(chat) }
+            if let id {
+                if let agent = model.feed.agents.first(where: { $0.id == id }) { choose(agent) }
+                else { store.problem = "This agent is no longer visible. Reopen its chat from Agents." }
+            } else if let chat = store.selected { store.select(chat) }
+            else { store.compose() }
         }
         presentWindow()
     }
@@ -102,8 +115,8 @@ final class TalkHost: NSObject, NSWindowDelegate, ObservableObject {
 
     func chooseNewChat() -> Bool {
         guard !store.starting, !voice.busy, window?.attachedSheet == nil else { return false }
+        store.compose()
         presentWindow()
-        startChat()
         return true
     }
 
@@ -139,16 +152,19 @@ final class TalkHost: NSObject, NSWindowDelegate, ObservableObject {
         return true
     }
 
-    func startChat() {
-        guard !store.starting, let window, window.attachedSheet == nil else { return }
+    func startChat() { _ = chooseNewChat() }
+
+    func chooseFolder(for chat: Conversation) {
+        guard store.selected === chat, chat.isDraft, !chat.sending, !voice.busy,
+              let window, window.attachedSheet == nil else { return }
         let picker = NSOpenPanel()
         picker.canChooseFiles = false
         picker.canChooseDirectories = true
         picker.allowsMultipleSelection = false
-        picker.prompt = "New chat"
+        picker.prompt = "Use folder"
         picker.message = "Choose a working folder for Codex. Your Codex permissions apply."
         picker.beginSheetModal(for: window) { [weak self] response in
-            if response == .OK, let url = picker.url { Task { await self?.store.newChat(directory: url) } }
+            if response == .OK, self?.store.selected === chat, !chat.sending { chat.directory = picker.url }
         }
     }
 

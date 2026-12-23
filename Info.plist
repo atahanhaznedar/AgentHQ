@@ -10,8 +10,8 @@
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>AgentHQ</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.8</string>
-  <key>CFBundleVersion</key><string>13</string>
+  <key>CFBundleShortVersionString</key><string>1.8.1</string>
+  <key>CFBundleVersion</key><string>14</string>
   <key>SUFeedURL</key><string>https://github.com/atahanhaznedar/AgentHQ/releases/latest/download/appcast.xml</string>
   <key>SUPublicEDKey</key><string>WIEGrK5GbnuEZKzw2qycip7hCQ4i2EaGgVMMdrRACw0=</string>
   <key>SURequireSignedFeed</key><true/>

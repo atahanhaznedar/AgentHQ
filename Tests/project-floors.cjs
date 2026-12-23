@@ -77,6 +77,8 @@ async function run(browser) {
   assert.deepEqual(await agents(), [uuid(10)]);
   await click('#start-work');
   assert.deepEqual(await calls('new-chat'), ['new-chat']);
+  await click('#compose');
+  assert.deepEqual(await calls('new-chat'), ['new-chat', 'new-chat']);
 
   // Two conversations share one project. Its overflow rooms must never acquire
   // another project's workers, even when Codex refreshes mid-navigation.

@@ -26,11 +26,11 @@ struct TalkView: View {
                     }
                     Section("Recent chats") {
                         ForEach(store.sessions.filter { chat in !model.feed.agents.contains(where: { $0.id == chat.id }) }) { chat in
-                            Button(row(chat.id, chat.name, chat.title)) { store.select(chat) }
+                            Button(row(chat.id, chat.name, chat.isDraft && !chat.draft.isEmpty ? "Draft · " + chat.draft : chat.title)) { store.select(chat) }
                         }
                     }
                     Divider()
-                    Button("New Codex chat…") { host.startChat() }
+                    Button("New Codex chat") { host.startChat() }
                 } label: {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(store.openingTitle ?? store.selected?.name ?? "Choose an agent").font(.headline).lineLimit(1)
@@ -41,7 +41,7 @@ struct TalkView: View {
                 }.menuStyle(.borderlessButton).accessibilityLabel("Choose an agent")
                     .disabled(store.starting)
                 Button(action: host.startChat) { Image(systemName: "square.and.pencil") }
-                    .help("New Codex chat").accessibilityLabel("New Codex chat").disabled(store.starting)
+                    .help("New Codex chat (⌘N)").accessibilityLabel("New Codex chat").disabled(store.starting)
                 Button { preferences.toggle() } label: { Image(systemName: "slider.horizontal.3") }
                     .help("Voice settings").accessibilityLabel("Voice settings")
                     .popover(isPresented: $preferences) { settings }
@@ -52,12 +52,12 @@ struct TalkView: View {
             if let title = store.openingTitle {
                 ProgressView("Opening \(title)…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let chat = store.selected {
-                ConversationView(store: store, chat: chat, voice: voice, accent: accent).id(chat.id)
+                ConversationView(store: store, chat: chat, voice: voice, accent: accent, chooseFolder: { host.chooseFolder(for: chat) }).id(chat.id)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 13) {
                         Text("Conversations").font(.system(size: 22, weight: .bold))
-                        Text("Choose a recent agent to see its messages, or start a chat in a folder.").foregroundStyle(.secondary)
+                        Text("Choose a recent agent to see its messages, or start a new chat.").foregroundStyle(.secondary)
                         ForEach(model.feed.agents) { agent in
                             Button { host.choose(agent) } label: {
                                 HStack {
@@ -73,9 +73,9 @@ struct TalkView: View {
                             }.buttonStyle(.plain)
                         }
                         ForEach(store.sessions.filter { chat in !model.feed.agents.contains(where: { $0.id == chat.id }) }) { chat in
-                            Button(row(chat.id, chat.name, chat.title)) { store.select(chat) }.buttonStyle(.link)
+                            Button(row(chat.id, chat.name, chat.isDraft && !chat.draft.isEmpty ? "Draft · " + chat.draft : chat.title)) { store.select(chat) }.buttonStyle(.link)
                         }
-                        Button("New Codex chat…", action: host.startChat).disabled(store.starting)
+                        Button("New Codex chat", action: host.startChat).disabled(store.starting)
                     }.padding(22).frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -120,11 +120,12 @@ private struct ConversationView: View {
     @ObservedObject var chat: Conversation
     @ObservedObject var voice: TalkVoice
     let accent: Color
+    let chooseFolder: () -> Void
     @State private var pressing = false
     @State private var copied = false
     @FocusState private var editing: Bool
     private var disabled: Bool {
-        !chat.canSend || voice.busy || chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+        !(chat.canSend || chat.canQueue) || voice.busy || chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
             chat.draft.utf8.count > 32000
     }
     private var status: String {
@@ -134,8 +135,10 @@ private struct ConversationView: View {
         if store.waiting.contains(chat.id) { return "Needs approval" }
         if !chat.forms.isEmpty { return "Waiting for your answer" }
         if chat.active != nil { return "Working…" }
-        if chat.external { return "Active in another client" }
+        if chat.external { return "Working in Codex" }
+        if chat.isDraft { return chat.directory == nil ? "Chat · Read-only" : "Folder · Codex permissions" }
         if chat.leadID != nil { return "Delegated task" }
+        if chat.ready && chat.readOnly { return "Ready · Read-only" }
         return chat.ready ? "Ready" : "Refresh to reconnect"
     }
 
@@ -148,23 +151,37 @@ private struct ConversationView: View {
                 Spacer()
                 if chat.active != nil {
                     Button("Stop task") { Task { await store.interrupt(chat) } }.disabled(chat.sending)
+                } else if chat.isDraft {
+                    Button(action: chooseFolder) {
+                        Label(chat.directory?.lastPathComponent ?? "Add folder", systemImage: "folder")
+                            .lineLimit(1).truncationMode(.middle)
+                    }.help(chat.directory?.path ?? "Optional working folder").disabled(chat.sending || voice.busy)
+                    if chat.directory != nil {
+                        Button { chat.directory = nil } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.plain).accessibilityLabel("Remove folder").disabled(chat.sending)
+                    }
                 } else {
                     Button { Task { await store.refresh(chat) } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                         .buttonStyle(.plain).disabled(chat.loading || chat.sending)
                 }
             }.padding(.horizontal, 16).frame(height: 37)
-            Text(verbatim: chat.title)
-                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16).padding(.bottom, 8).help(chat.title)
+            if !chat.isDraft {
+                Text(verbatim: chat.directory?.path ?? chat.title)
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.bottom, 8).help(chat.directory?.path ?? chat.title)
+            }
             if let issue = chat.notice { banner(issue) }
+            if chat.heldByCodex && chat.canSend {
+                Button("Continue in new chat") { Task { await store.continueInNewChat(chat) } }
+                    .disabled(voice.busy).padding(8)
+            }
             if chat.leadID != nil {
                 HStack {
-                    Text("This delegate belongs to a lead thread. Review the draft there before sending.").font(.callout)
-                    Button("Message lead") { store.route(chat) }.disabled(voice.busy)
+                    Text("Message this delegate through its lead. Review your draft there before sending.").font(.callout)
                 }.padding(12).background(accent.opacity(0.09))
             } else if chat.external && chat.forms.isEmpty && chat.receipt == nil {
-                Text("This turn is running outside AgentHQ. Copy your draft to Codex or refresh after it finishes.")
+                Text("Queue a message here. Codex will read it after the current turn finishes.")
                     .font(.callout).fixedSize(horizontal: false, vertical: true).padding(12).background(accent.opacity(0.09))
             }
             if let form = chat.forms.first {
@@ -182,6 +199,16 @@ private struct ConversationView: View {
         }
         .onAppear { editing = true }
         .onChange(of: chat.draft) { _ in copied = false }
+        .onChange(of: chat.sending) { busy in if !busy { editing = true } }
+        .task(id: chat.external) {
+            guard chat.external else { return }
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 4_000_000_000) } catch { return }
+                if store.visible && store.selected === chat && chat.forms.isEmpty && chat.external && chat.ready {
+                    await store.refresh(chat, polling: true)
+                }
+            }
+        }
     }
 
     private var transcript: some View {
@@ -194,11 +221,15 @@ private struct ConversationView: View {
                     }
                     if chat.lines.isEmpty && !chat.loading {
                         VStack(spacing: 11) {
-                            Image(systemName: chat.projectID == nil ? "waveform" : "folder.fill")
+                            Image(systemName: chat.projectID == nil && chat.directory == nil ? "bubble.left.and.bubble.right.fill" : "folder.fill")
                                 .font(.title).foregroundStyle(accent)
-                            Text(chat.projectID == nil ? "Talk to \(chat.name)" : "Start work in \(chat.title)")
-                                .font(.headline).multilineTextAlignment(.center)
-                            Text("Type or hold the microphone. Review your message, then press Send.").multilineTextAlignment(.center).foregroundStyle(.secondary)
+                            Text(chat.isDraft ? "What can I help with?" : chat.projectID == nil ? "Talk to \(chat.name)" : "Start work in \(chat.title)")
+                                .font(.system(size: 20, weight: .semibold)).multilineTextAlignment(.center)
+                            Text(chat.isDraft && chat.directory == nil
+                                 ? "Ask Codex anything. Add a folder if you want to work on files."
+                                 : "Describe a task or ask a question. Press ⌘Return to send.")
+                                .multilineTextAlignment(.center).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }.padding(20).frame(maxWidth: .infinity)
                     }
                     ForEach(chat.lines) { line in
@@ -238,17 +269,26 @@ private struct ConversationView: View {
                 Text(voice.listening ? "Release to finish" : voice.busy ? "Preparing…" : "Hold to talk")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                if chat.external || chat.leadID != nil || !chat.ready {
+                if chat.leadID != nil {
+                    Button("Message lead") { store.route(chat) }.disabled(voice.busy)
+                } else if !chat.ready && !chat.loading {
                     Button(copied ? "Copied" : "Copy draft") {
                         NSPasteboard.general.clearContents()
                         copied = NSPasteboard.general.setString(chat.draft, forType: .string)
                     }.disabled(chat.draft.isEmpty || voice.busy)
                 } else {
-                    Button { Task { await store.send(chat) } } label: {
-                        Label(chat.active == nil ? "Send" : "Steer", systemImage: "arrow.up.circle.fill")
+                    Text("⌘↩").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+                    Button {
+                        let queue = chat.external
+                        Task {
+                            if queue { await store.queueMessage(chat) }
+                            else { await store.send(chat) }
+                        }
+                    } label: {
+                        Label(chat.external ? "Queue message" : chat.active == nil ? "Send" : "Steer", systemImage: "arrow.up.circle.fill")
                     }
                     .buttonStyle(.borderedProminent).tint(Color(red: 0.02, green: 0.43, blue: 0.34))
-                    .keyboardShortcut(.return, modifiers: .command).disabled(disabled)
+                    .keyboardShortcut(.return, modifiers: .command).help("⌘Return").disabled(disabled)
                 }
             }
             if chat.draft.utf8.count > 32000 { Text("Shorten this message to 32 KB.").foregroundStyle(.orange).font(.caption) }

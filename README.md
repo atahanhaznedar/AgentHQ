@@ -28,7 +28,7 @@ The connection is scoped to the local data directory. Users sharing a macOS logi
 Each local Codex project has a floor, even before anyone starts work. Choose a project in **Project floors** or click the floor name above the office. **Others** stays at the top for unassigned work and for conversations that could belong to more than one project.
 
 - **Manage** chooses which projects appear in the dashboard, search and totals. Save the changes to remember them on this Mac. Hidden projects keep running in Codex and still count in the menu bar.
-- **Start work** opens an empty Codex chat in the selected project folder. Choose a folder if the project has several. Review your prompt and send it when ready. The agent appears once Codex records activity. **No folder** means there is no accessible local folder for that project. On **Others**, **New chat** opens the normal folder picker.
+- **Start work** opens an empty Codex chat in the selected project folder. Choose a folder if the project has several. Review your prompt and send it when ready. The agent appears once Codex records activity. **No folder** means there is no accessible local folder for that project. On **Others**, **New chat** opens a blank composer.
 - **Agents** searches saved, unarchived chats on the current floor, including older sessions. The map shows recent activity and splits large teams into rooms. A green dot with 4/8 means four of eight recent agents are active. **Threads** and **Activity** follow the floor.
 
 AgentHQ uses the working directory to start a Codex session and remembers its floor on this Mac. It leaves Codex’s project settings untouched, so the chat may be grouped differently in the Codex desktop sidebar.
@@ -63,14 +63,14 @@ Look for **?** on other floors or select a marked agent to review details. The m
 Chat is built into **AgentHQ 1.6**. If you have 1.5, open the robot menu, choose **Check for Updates** and click **Update & Restart**. The update keeps your office preferences. If you tried the separate Talk preview, quit it and use Chat from the main robot menu. Your Codex conversations stay in Codex. Set your preferred language and shortcut in AgentHQ.
 
 1. Choose **Chat** in the menu bar, press **⌘J** in the dashboard or select a colleague and choose **Open chat**.
-2. Select a lead or use the compose button to start a Codex conversation in a folder you choose. Read the thread title before sending. Use **Earlier messages** for older history.
+2. Press **⌘N** or click the chat icon beside **All agents** to start typing immediately. Codex creates the conversation when you send. By default, the chat starts read-only in a dedicated AgentHQ directory. To work on files, choose **Add folder** before sending or use **Start work** on a project floor. Read the thread title before sending. Use **Earlier messages** for older history.
 3. Type or hold the microphone to dictate. Release it and edit the draft. **Send** or **⌘Return** sends the message. **Steer** adds instructions to the current turn owned by AgentHQ. **Stop task** requests interruption.
 4. Choose the sliders for English or Turkish, optional spoken replies and a global hold-to-talk shortcut. Choose a chat before using the shortcut. Grant macOS Microphone and Speech Recognition permissions when prompted, then hold again. Dictation stops on release, when the chat loses focus or after 45 seconds. Audio is never stored by AgentHQ. On-device recognition is preferred. If unavailable, online transcription via Apple needs an explicit opt-in. The keyboard works without speech permissions.
 5. The menu bar shows an extra dot and count for chats needing attention. Review any permission request in the focused chat. Unsupported or background permission requests are declined. Never grant a request you do not understand.
 
 AgentHQ uses the [Codex App Server](https://developers.openai.com/codex/app-server/) protocol over local standard input and output. Chat requires a compatible, signed-in Codex CLI. Messages use your normal Codex account and usage limits. The selected folder and Codex permissions matter because sending a message can start real work. The monitor continues independently if chat is unavailable.
 
-AgentHQ can resume saved, idle local threads. For live turns running in another client, copy the draft into that client or refresh after completion. For delegates, **Message lead** prepares an editable draft in their lead thread. Review it before sending. AgentHQ never automatically retries an unconfirmed send. Refresh the conversation before resending. Only the current AgentHQ process receives live reply notifications for conversations it controls.
+AgentHQ can resume saved, idle local threads. For live turns running in another client, **Queue message** adds your message to that thread for its next turn. Keep Chat in focus to see updates. If Codex still holds an idle conversation open, retry after it releases the chat or use **Continue in new chat**. The latter copies the history to a separate read-only thread and moves your draft there for review. Press **Send** to start the new turn. For delegates, **Message lead** prepares an editable draft in their lead thread. Review it before sending. AgentHQ never automatically retries an unconfirmed send. Refresh the conversation before resending. Only the current AgentHQ process receives live reply notifications for conversations it controls.
 
 History is provided by Codex. AgentHQ remembers recent lead IDs, language and shortcut in macOS preferences. Drafts are held in memory. The native chat can display full messages. The WebKit dashboard receives status cues and a short filtered reply preview. Be mindful when screen sharing. Finish active chats and save drafts before quitting or updating AgentHQ.
 
@@ -107,6 +107,7 @@ A **0** means there are no active agents in the available records. A **–** mea
 | Shortcut | Action |
 | --- | --- |
 | ⌘J | Open Agent Chat |
+| ⌘N | Start a new Codex chat |
 | ⌘K | Search agents and tasks |
 | ⌘1 | Show all agents |
 | ⌘2 | Show the activity feed |
