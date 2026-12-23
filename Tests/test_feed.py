@@ -22,12 +22,36 @@ SOURCE = Path(__file__).resolve().parents[1] / "Source" / "CodexFeed.swift"
 CLIENT = """
 import Foundation
 
-guard CommandLine.arguments.count == 3, let now = Int(CommandLine.arguments[2]) else {
-    exit(2)
-}
+let args = CommandLine.arguments
+guard args.count >= 4, let now = Int(args[2]) else { exit(2) }
 do {
-    let home = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-    let result = try CodexFeed(home: home).snapshot(now: now)
+    let feed = CodexFeed(home: URL(fileURLWithPath: args[1], isDirectory: true))
+    let bindings = try JSONDecoder().decode([String: String].self, from: Data(args[3].utf8))
+    let result: Any
+    if args.count == 6 {
+        var visits = CodexFeed.PendingVisits()
+        _ = try feed.snapshot(now: now, visits: &visits)
+        let file = try FileHandle(forWritingTo: URL(fileURLWithPath: args[4]))
+        _ = try file.seekToEnd()
+        try file.write(contentsOf: Data(repeating: 32, count: 1_048_576) + Data([10]))
+        let waiting = try feed.snapshot(now: now + 1800, visits: &visits)
+        try file.write(contentsOf: Data(args[5].utf8))
+        try file.close()
+        let answered = try feed.snapshot(now: now + 1802, visits: &visits)
+        let returning = try feed.snapshot(now: now + 1810, visits: &visits)
+        let menu = try feed.snapshot(now: now + 1812, includeRequests: false, visits: &visits)
+        result = [waiting, answered, returning, menu]
+    } else if args.count == 5 {
+        result = try feed.floorRoster(id: args[4], bindings: bindings)
+    } else if args.count == 7, let index = Int(args[5]) {
+        let floors = try feed.snapshot(now: now)["floors"] as? [[String: Any]]
+        let revision = floors?.first { $0["id"] as? String == args[4] }?["revision"] as? String ?? ""
+        let url = try feed.floorRoot(id: args[4], index: index, revision: revision)
+        let stale = try feed.floorRoot(id: args[4], index: index, revision: "stale")
+        result = ["match": (url?.path ?? "") == args[6] && stale == nil]
+    } else {
+        result = try feed.snapshot(now: now, bindings: bindings)
+    }
     FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: result))
 } catch {
     exit(1)
@@ -116,24 +140,225 @@ class FeedTests(unittest.TestCase):
                 (tid, turn_id, ordinal+i, t, t, payload["type"], json.dumps(payload)),
             )
 
-    def query(self, now=NOW):
+    def query(self, now=NOW, *args, bindings=None):
         return subprocess.run(
-            [self.client, self.home, str(now)], capture_output=True, timeout=10,
+            [self.client, self.home, str(now), json.dumps(bindings or {}), *args], capture_output=True, timeout=10,
             env={**os.environ, "HOME": str(self.home), "CODEX_HOME": str(self.home)},
         )
 
-    def snapshot(self, now=NOW):
-        result = self.query(now)
+    def snapshot(self, now=NOW, bindings=None):
+        result = self.query(now, bindings=bindings)
         result.check_returncode()
         data = json.loads(result.stdout)
         self.assertEqual(data["now"], now * 1000)
         self.assertEqual(len(data["agents"]), len({a["id"] for a in data["agents"]}))
         self.assertNotIn(PRIVATE, json.dumps(data))
         self.assertNotIn(RAW_PATH, json.dumps(data))
+        self.assertNotIn(str(self.home), json.dumps(data))
         return data
 
+    def test_questions_are_turn_scoped_and_clear_on_reply(self):
+        lead = self.thread(1)
+        self.turn(lead)
+        folder = self.home / "sessions"
+        folder.mkdir()
+        path = folder / ("rollout-local-" + lead + ".jsonl")
+        self.state.execute("UPDATE threads SET rollout_path=? WHERE id=?", (str(path), lead))
+        def append(item, turn=uid(2010)):
+            with path.open("a") as out:
+                print(json.dumps({"type":"event_msg", "payload":{
+                    "type":"item_completed", "turn_id":turn, "item":item}}), file=out)
+        def ask(title, key):
+            return {"type":"AgentMessage", "id":key, "questions":[{"title":title,"options":[PRIVATE]}]}
+        def answer(key):
+            body = [{"questionItemId":json.dumps(["request_user_input_async",key,0]),"answer":PRIVATE}]
+            return {"type":"UserMessage","content":[{"type":"text","text":
+                "<send_user_message_question_reply>\n" + json.dumps(body) + "\n</send_user_message_question_reply>"}]}
+        append(ask(PRIVATE, "call_old"), uid(2009))
+        append({"type":"CommandExecution", "questions":[{"title":PRIVATE}]})
+        self.assertNotIn("attention", self.snapshot()["agents"][0])
+        append(ask("Which version?", "call_one"))
+        append(answer("call_other"))
+        request = self.snapshot()["agents"][0]["attention"]
+        self.assertEqual(request, {"kind":"question","key":"call_one","text":"Which version?"})
+        reply = json.dumps({"type":"event_msg", "payload":{"type":"item_completed",
+                           "turn_id":uid(2010), "item":answer("call_one")}}) + "\n"
+        result = self.query(NOW, str(path), reply)
+        result.check_returncode()
+        waiting, answered, returning, menu = json.loads(result.stdout)
+        self.assertEqual(waiting["agents"][0]["attention"], request)
+        self.assertEqual(waiting["agents"][0]["status"], "stale")
+        self.assertNotIn("attention", answered["agents"][0])
+        self.assertNotIn("attention", returning["agents"][0])
+        self.assertFalse(menu["agents"])
+        self.assertNotIn(PRIVATE, result.stdout.decode())
+        append(ask("Which version?", "call_one"))
+        append(answer("call_one"))
+        self.assertNotIn("attention", self.snapshot()["agents"][0])
+        append(ask("Password " + PRIVATE, "call_two"))
+        self.assertEqual(self.snapshot()["agents"][0]["attention"]["kind"], "question")
+        outside = self.home / path.name
+        path.rename(outside)
+        path.symlink_to(outside)
+        self.assertNotIn("attention", self.snapshot()["agents"][0])
+
+    def test_final_question_and_failure_cues_only(self):
+        for n, text in [(1, PRIVATE + "?"), (2, "Finished.")]:
+            self.turn(self.thread(n), "completed", items=[
+                {"type":"agentMessage","phase":"final_answer","text":text}])
+        self.turn(self.thread(3), "failed")
+        self.turn(self.thread(4), items=[{"type":"commandExecution","status":"failed"}])
+        self.turn(self.thread(5), "interrupted")
+        cues = {a["id"]:a["attention"]["kind"] for a in self.snapshot()["agents"] if "attention" in a}
+        self.assertEqual(cues, {uid(1): "followup", uid(3): "failed"})
+
+    def catalog(self, projects, roots=()):
+        self.state.executescript("""
+            ALTER TABLE projects ADD COLUMN position INTEGER;
+            CREATE TABLE project_roots (project_id TEXT, position INTEGER, path TEXT,
+                                        PRIMARY KEY(project_id, position));
+        """)
+        self.state.executemany("INSERT INTO projects VALUES (?, ?, ?)", projects)
+        self.state.executemany("INSERT INTO project_roots VALUES (?, ?, ?)", roots)
+
+    def settings(self, assignments, unassigned, mappings):
+        db = self.database(".codex-global-state.sqlite", """
+            CREATE TABLE settings (scope TEXT, key TEXT, value TEXT, PRIMARY KEY(scope, key));
+        """)
+        db.executemany("INSERT INTO settings VALUES ('global', ?, ?)", [
+            ("thread-project-assignments", json.dumps({
+                key: {"projectKind": "local", "projectId": value} for key, value in assignments.items()
+            })),
+            ("projectless-thread-ids", json.dumps(unassigned)),
+            ("app-server-project-id-by-legacy-project-id-by-host", json.dumps(mappings)),
+            ("unrelated", PRIVATE),
+        ])
+        return db
+
+    def roster(self, floor, bindings=None):
+        result = self.query(NOW, floor, bindings=bindings)
+        result.check_returncode()
+        self.assertNotIn(PRIVATE.encode(), result.stdout)
+        self.assertNotIn(RAW_PATH.encode(), result.stdout)
+        return json.loads(result.stdout)
+
     def test_empty_office(self):
-        self.assertEqual(self.snapshot(), {"agents": [], "events": [], "projects": [], "now": NOW*1000})
+        self.assertEqual(self.snapshot(), {"agents": [], "events": [], "projects": [], "floors": [], "now": NOW*1000})
+
+    def test_project_catalog_without_turns_and_fresh_root_validation(self):
+        first = self.home / "Main Folder"
+        first.mkdir()
+        second = self.home / ".codex" / uid(91)
+        second.mkdir(parents=True)
+        other = self.home / "Second"
+        other.mkdir()
+        self.catalog([("idle", "Quiet", 1), ("app", "App", 0), ("bad/id", PRIVATE, 2)], [
+            ("app", 1, str(second)), ("app", 0, str(first)), ("app", 2, "relative"),
+            ("app", 3, str(self.home / "state_5.sqlite")), ("app", 4, str(self.home / "missing")),
+            ("app", 5, "https://example.test/" + PRIVATE), ("app", 6, str(first / "..")),
+            ("bad/id", 0, str(other)),
+        ])
+        self.history.close()
+        (self.home / "thread_history_1.sqlite").rename(self.home / "unused")
+        floors = self.snapshot()["floors"]
+        self.assertEqual([f["id"] for f in floors], ["app", "idle"])
+        self.assertEqual(floors[1]["roots"], [])
+        self.assertEqual(floors[0]["roots"][:2], [
+            {"index": 0, "label": "Main Folder", "available": True},
+            {"index": 1, "label": "App", "available": True},
+        ])
+        self.assertNotIn(uid(91), json.dumps(floors))
+        self.assertTrue(all(not root["available"] for root in floors[0]["roots"][2:]))
+
+        def verify(project_id, index, expected=""):
+            result = self.query(NOW, project_id, str(index), str(expected))
+            result.check_returncode()
+            self.assertTrue(json.loads(result.stdout)["match"], (project_id, index))
+
+        verify("app", 0, first)
+        verify("app", 1, second)
+        for i in [-1, 2, 3, 4, 5, 6, 9]:
+            verify("app", i)
+        for identifier in ("bad/id", "idle", "unknown", "", "app' OR 1=1 --"):
+            verify(identifier, 0)
+        self.state.execute("UPDATE project_roots SET path=? WHERE project_id='app' AND position=0", (str(other),))
+        verify("app", 0, other)
+        other.rename(self.home / "moved")
+        verify("app", 0)
+        self.assertFalse((self.home / "thread_history_1.sqlite").exists())
+
+    def test_project_membership_and_nested_agents_use_the_lead_floor(self):
+        self.catalog([("a", "One", 0), ("b", "Two", 1)], [("a", 0, RAW_PATH)])
+        lead = self.thread(1, age=1200)
+        child = self.thread(2, parent=lead)
+        for tid in (child, self.thread(3, parent=child), *(self.thread(i) for i in range(4, 9))):
+            self.turn(tid)
+        self.state.execute("UPDATE threads SET project_id=NULL")
+        self.state.execute("UPDATE threads SET project_id='b' WHERE id=?", (uid(4),))
+        db = self.settings({lead: "legacy", child: "a", uid(4): "a", uid(5): "legacy",
+                            uid(6): "legacy", uid(7): "ambiguous"}, [uid(5)],
+                           {"local": {"legacy": "b", "ambiguous": "a"}, "remote": {"ambiguous": "b"}})
+        # Another account's settings must not override this local catalog.
+        db.execute("INSERT INTO settings VALUES ('other','projectless-thread-ids',?)", (json.dumps([lead]),))
+        binding = {uid(4): "a", uid(6): "a", uid(8): "b"}
+        data = self.snapshot(bindings=binding)
+        expected = {uid(i): floor for i, floor in zip(range(2, 9), ("b", "b", "b", "", "a", "", "b"))}
+        self.assertEqual({a["id"]: a["floor"] for a in data["agents"]}, expected)
+        self.assertEqual({a["id"] for a in data["agents"] if a["status"] == "collaborating"}, {child, uid(3)})
+        first = next(p for p in data["projects"] if p["id"] == lead)
+        self.assertEqual((first["floor"], first["workspace"], first["active"]), ("b", "Two", 2))
+        self.assertEqual({a["id"] for a in self.roster("b", binding)}, {lead, child, uid(3), uid(4), uid(8)})
+        self.assertEqual({a["id"] for a in self.roster("", binding)}, {uid(5), uid(7)})
+
+    def test_registered_folder_alias_and_private_project_labels(self):
+        target = self.home / "Project"
+        target.mkdir()
+        alias = self.home / "Workspace"
+        alias.symlink_to(target, target_is_directory=True)
+        self.catalog([("one", f"  {RAW_PATH} {PRIVATE}", 0), ("two", f"file:///{PRIVATE}", 1)], [
+            ("one", 0, str(alias)), ("two", 0, "/."),
+        ])
+        self.turn(self.thread(1))
+        self.state.execute("UPDATE threads SET project_id=NULL, cwd=?", (str(target),))
+        data = self.snapshot()
+        self.assertEqual(data["agents"][0]["floor"], "one")
+        self.assertEqual(data["projects"][0]["workspace"], "Project ONE")
+        self.assertFalse(data["floors"][1]["roots"][0]["available"])
+        self.assertTrue(json.loads(self.query(NOW, "one", "0", str(alias)).stdout)["match"])
+
+    def test_cwd_needs_a_full_boundary_and_an_unambiguous_deepest_root(self):
+        self.catalog([("base", "Base", 0), ("nested", "Nested", 1)], [
+            ("base", 0, RAW_PATH), ("base", 1, RAW_PATH + "/shared"),
+            ("nested", 0, RAW_PATH + "/tools"), ("nested", 1, RAW_PATH + "/shared"),
+        ])
+        for i, suffix in enumerate(("", "/tools/test", "/toolset", "-other", "/shared/data", "/tools")):
+            tid = self.thread(i)
+            self.state.execute("UPDATE threads SET project_id=NULL, cwd=? WHERE id=?", (RAW_PATH + suffix, tid))
+            self.turn(tid)
+        db = self.settings({}, [], {})
+        db.execute("UPDATE settings SET value='{'")
+        self.assertEqual({a["id"]: a["floor"] for a in self.snapshot()["agents"]}, {
+            uid(0): "base", uid(1): "nested", uid(2): "base", uid(3): "", uid(4): "", uid(5): "nested",
+        })
+
+    def test_roster_includes_older_threads_without_turns_but_no_orphans(self):
+        self.state.execute("INSERT INTO projects VALUES ('workspace', 'Office')")
+        lead = self.thread(1, age=1200)
+        child = self.thread(2, parent=lead, age=1000)
+        self.thread(3, archived=True)
+        self.thread(4, parent=uid(3))
+        self.thread(5, source="guardian_review")
+        self.thread(6, parent=uid(7))
+        self.thread(7, parent=uid(6))
+        self.assertEqual(self.snapshot()["agents"], [])
+        self.assertEqual(self.roster("unknown"), [])
+        self.assertEqual(self.roster(""), [])
+        roster = self.roster("workspace")
+        self.assertEqual([item["id"] for item in roster], [child, lead])
+        self.assertEqual(roster[0], {"id": child, "name": "Worker2", "lead": False, "project": lead,
+                                     "role": "Test worker 2", "title": "Test thread 1", "last": (NOW-1000)*1000})
+        self.state.execute("UPDATE threads SET archived=1 WHERE id=?", (lead,))
+        self.assertEqual(self.roster("workspace"), [])
 
     def test_latest_ordinal_wins_over_unclosed_turn(self):
         root = self.thread(1)

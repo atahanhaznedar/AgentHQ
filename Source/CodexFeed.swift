@@ -19,8 +19,160 @@ struct CodexFeed {
         }
     }
 
+    // A project is a persistent workspace. A lead thread and its delegates
+    // share a conversation, which can move from one workspace to another.
+    private struct FloorRoot {
+        let index: Int
+        let directory: URL?
+
+        static func localDirectory(_ path: String) -> URL? {
+            guard path.hasPrefix("/"), !path.hasPrefix("//"), path != "/",
+                  !path.contains("\0"), !path.split(separator: "/").contains("..") else { return nil }
+            // Preserve Codex's spelling (including /private and symlinks)
+            // when launching. Resolve aliases only for membership checks.
+            return URL(fileURLWithPath: path, isDirectory: true)
+        }
+
+        var availableDirectory: URL? {
+            guard let directory, directory.resolvingSymlinksInPath().path != "/" else { return nil }
+            let files = FileManager.default
+            var folder: ObjCBool = false
+            guard files.fileExists(atPath: directory.path, isDirectory: &folder), folder.boolValue,
+                  files.isReadableFile(atPath: directory.path), files.isExecutableFile(atPath: directory.path)
+            else { return nil }
+            return directory
+        }
+
+        func json(projectName: String) -> [String: Any] {
+            var label = projectName
+            if let directory, !directory.pathComponents.contains(".codex"),
+               !directory.lastPathComponent.hasPrefix("."), UUID(uuidString: directory.lastPathComponent) == nil {
+                let basename = clean(directory.lastPathComponent, limit: 55)
+                if !basename.isEmpty { label = basename }
+            }
+            return ["index": index, "label": label, "available": availableDirectory != nil]
+        }
+    }
+
+    private struct Floor {
+        let id, name: String
+        let roots: [FloorRoot]
+        // Per-process change marker, never persisted. A folder picker can
+        // outlive a Codex edit that swaps two roots at the same positions.
+        var revision: String {
+            var hash = Hasher()
+            hash.combine(id)
+            for root in roots {
+                hash.combine(root.index)
+                hash.combine(root.directory?.path)
+                hash.combine(root.directory?.resolvingSymlinksInPath().path)
+            }
+            return String(hash.finalize(), radix: 16)
+        }
+        var json: [String: Any] {
+            ["id": id, "name": name, "revision": revision, "roots": roots.map { $0.json(projectName: name) }]
+        }
+    }
+
+    // Older indexes have a projects table with just id and name.
+    private func floors(_ state: Index) throws -> [Floor] {
+        let columns = try state.query("PRAGMA table_info(projects)", []) { $0.text(1) }
+        guard !columns.isEmpty else { return [] }
+        let order = columns.contains("position") ? "position, id" : "name COLLATE NOCASE, id"
+        let names = try state.query("SELECT id, name FROM projects WHERE instr(id, char(0))=0 ORDER BY \(order)", []) {
+            ($0.text(0), $0.text(1))
+        }
+        let roots = (try? state.query("""
+            SELECT project_id, position, path FROM project_roots
+             WHERE typeof(position)='integer' AND position >= 0
+               AND instr(project_id, char(0))=0 AND instr(path, char(0))=0
+             ORDER BY project_id, position
+            """, []) {
+            ($0.text(0), FloorRoot(index: $0.number(1) ?? 0, directory: FloorRoot.localDirectory($0.text(2))))
+        }) ?? []
+        let grouped = Dictionary(grouping: roots, by: { $0.0 })
+        return names.compactMap { id, raw in
+            guard validID(id) else { return nil }
+            // Detect path-shaped project titles before cleaning. A path with
+            // spaces could otherwise retain the portion after the first space.
+            let title = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let name = clean(title, limit: 70)
+            let hidden = name.isEmpty || title.hasPrefix("/") || title.hasPrefix("~/") || title.contains("://")
+            return Floor(id: id, name: hidden ? "Project " + id.suffix(5).uppercased() : name,
+                         roots: grouped[id]?.map { $0.1 } ?? [])
+        }
+    }
+
+    // The page can identify a root only by its project and position. Resolve
+    // both against a new transaction at launch, even if a snapshot is cached.
+    func floorRoot(id: String, index: Int, revision: String) throws -> URL? {
+        guard validID(id), index >= 0 else { return nil }
+        let state = try Index(baseDirectory().appendingPathComponent("state_5.sqlite"))
+        guard let floor = try floors(state).first(where: { $0.id == id }), floor.revision == revision else { return nil }
+        return floor.roots.first { $0.index == index }?.availableDirectory
+    }
+
+    private struct Membership {
+        private let assignments: [String: String]
+        private let projectless: Set<String>
+        private let known: Set<String>
+        private let folders: [(id: String, path: String)]
+
+        init(directory: URL, floors: [Floor]) {
+            let known = Set(floors.map(\.id))
+            self.known = known
+            folders = floors.flatMap { floor in
+                floor.roots.compactMap { root in
+                    guard let path = root.directory?.resolvingSymlinksInPath().path, path != "/" else { return nil }
+                    return (floor.id, path)
+                }
+            }
+            // Some desktop versions keep membership in three local settings
+            // while threads.project_id is NULL. Do not read unrelated settings.
+            let sql = """
+                SELECT key, value FROM settings WHERE scope='global' AND key IN
+                    ('thread-project-assignments','projectless-thread-ids',
+                     'app-server-project-id-by-legacy-project-id-by-host')
+                """
+            let settings = try? Index(directory.appendingPathComponent(".codex-global-state.sqlite"))
+            let rows = try? settings?.query(sql, []) { ($0.text(0), $0.text(1)) }
+            var data = [String: Any]()
+            for (key, value) in rows ?? [] {
+                data[key] = try? JSONSerialization.jsonObject(with: Data(value.utf8))
+            }
+            projectless = Set(data["projectless-thread-ids"] as? [String] ?? [])
+            let hosts = data["app-server-project-id-by-legacy-project-id-by-host"] as? [String: Any] ?? [:]
+            var aliases = [String: Set<String>]()
+            for case let map as [String: String] in hosts.values {
+                for (legacy, id) in map where known.contains(id) { aliases[legacy, default: []].insert(id) }
+            }
+            let entries = data["thread-project-assignments"] as? [String: Any] ?? [:]
+            assignments = entries.mapValues { entry in
+                guard let record = entry as? [String: Any], record["projectKind"] as? String == "local",
+                      let id = record["projectId"] as? String else { return "" }
+                if known.contains(id) { return id }
+                guard let matches = aliases[id], matches.count == 1 else { return "" }
+                return matches.first ?? ""
+            }
+        }
+
+        func floor(for owner: ThreadInfo, binding: String?) -> String {
+            if known.contains(owner.projectID) { return owner.projectID }
+            if let binding, known.contains(binding) { return binding }
+            if projectless.contains(owner.id) { return "" }
+            if let assigned = assignments[owner.id] { return assigned }
+            // Only infer membership when Codex has made no explicit choice.
+            // Prefer a nested project, but never guess between shared roots.
+            guard let path = FloorRoot.localDirectory(owner.cwd)?.resolvingSymlinksInPath().path else { return "" }
+            let matches = folders.filter { path == $0.path || path.hasPrefix($0.path + "/") }
+            guard let longest = matches.map({ $0.path.count }).max() else { return "" }
+            let ids = Set(matches.filter { $0.path.count == longest }.map(\.id))
+            return ids.count == 1 ? ids.first ?? "" : ""
+        }
+    }
+
     private struct ThreadInfo {
-        let id, title, nickname, role, parent, workspace: String
+        let id, title, nickname, role, parent, projectID, cwd: String
         let updated: Int
         let lead: Bool
 
@@ -35,7 +187,8 @@ struct CodexFeed {
             role = lead ? "Lead" : words.isEmpty ? "Subagent" : String(words.prefix(1)).uppercased() + words.dropFirst()
             updated = seconds(row.number(6))
             parent = row.text(7)
-            workspace = clean(row.text(8), limit: 55)
+            projectID = row.text(8)
+            cwd = row.text(9)
         }
 
         var displayName: String {
@@ -105,35 +258,44 @@ struct CodexFeed {
         let last: Int
         let elapsed: Int?
         let log: [Event]
+        let attention: [String: String]?
 
-        func json(teamSize: Int) -> [String: Any] {
+        func json(teamSize: Int, floor: String) -> [String: Any] {
             let team = status == "working" && teamSize > 1
             let title = owner.projectName
-            return [
+            var result: [String: Any] = [
                 "id": thread.id, "name": thread.displayName, "role": thread.role, "lead": thread.lead,
-                "project": owner.id, "summary": thread.lead ? title : thread.role,
+                "project": owner.id, "floor": floor, "summary": thread.lead ? title : thread.role,
                 "task": thread.lead ? title : thread.role + " · " + title, "note": note,
                 "status": team ? "collaborating" : status, "turn": turn.label,
                 "started": turn.start * 1000, "last": last * 1000, "elapsed": elapsed.map { $0 as Any } ?? NSNull(),
                 "log": log.map(\.json)
             ]
+            if let attention { result["attention"] = attention }
+            return result
         }
     }
 
     // Codex's other title fields can contain a full prompt. Only use the display name.
-    private func recentThreads(_ db: Index, now: Int) throws -> [ThreadInfo] {
+    private func threads(_ db: Index, since: Int? = nil, pinned: Set<String> = []) throws -> [ThreadInfo] {
         let select = """
             SELECT t.id, t.name, t.agent_nickname, t.agent_role, t.agent_path, t.thread_source,
-                   t.updated_at, e.parent_thread_id, p.name
+                   t.updated_at, e.parent_thread_id, t.project_id,
+                   CASE WHEN t.thread_source='user' THEN t.cwd END
               FROM threads AS t
               LEFT JOIN thread_spawn_edges AS e ON e.child_thread_id=t.id
-              LEFT JOIN projects AS p ON p.id=t.project_id
              WHERE t.archived=0 AND t.thread_source IN ('user','subagent')
             """
-        var queue = try db.query(select + " AND t.updated_at >= ?", [String(now - Self.recent)], ThreadInfo.init)
+        guard let since else { return try db.query(select, [], ThreadInfo.init).filter { validID($0.id) } }
+        var queue = try db.query(select + " AND t.updated_at >= ?", [String(since)], ThreadInfo.init)
             .filter { validID($0.id) }
         // A quiet parent can own an active delegate. Walk only those ancestors.
         var seen = Set(queue.map(\.id))
+        for id in pinned where validID(id) && seen.insert(id).inserted {
+            if let thread = try db.query(select + " AND t.id=?", [id], ThreadInfo.init).first {
+                queue.append(thread)
+            }
+        }
         var i = 0
         while i < queue.count {
             let parent = queue[i].parent
@@ -146,15 +308,61 @@ struct CodexFeed {
         return queue
     }
 
-    func snapshot(now: Int = Int(Date().timeIntervalSince1970)) throws -> [String: Any] {
+    private func baseDirectory() throws -> URL {
         // Foundation can shorten /private/var to /var, a symlink. Resolve
         // the parent via POSIX so SQLite can reject symlinked indexes.
         guard let directory = realpath(home.path, nil) else { throw CocoaError(.fileReadNoSuchFile) }
-        let base = URL(fileURLWithPath: String(cString: directory), isDirectory: true)
-        free(directory)
+        defer { free(directory) }
+        return URL(fileURLWithPath: String(cString: directory), isDirectory: true)
+    }
+
+    /// Fetch saved conversations on demand. Older sessions belong in the
+    /// directory, but never count as live agents or require a history read.
+    func floorRoster(id: String, bindings: [String: String] = [:]) throws -> [[String: Any]] {
+        let base = try baseDirectory()
         let state = try Index(base.appendingPathComponent("state_5.sqlite"))
-        let history = try Index(base.appendingPathComponent("thread_history_1.sqlite"))
-        let threads = try recentThreads(state, now: now)
+        let catalog = try floors(state)
+        guard id.isEmpty || catalog.contains(where: { $0.id == id }) else { return [] }
+        let membership = Membership(directory: base, floors: catalog)
+        let all = try threads(state)
+        let index = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let owners = Set(all.filter { $0.lead && membership.floor(for: $0, binding: bindings[$0.id]) == id }.map(\.id))
+        return all.sorted { $0.updated == $1.updated ? $0.id < $1.id : $0.updated > $1.updated }
+            .compactMap { thread in
+                guard let owner = thread.root(in: index), owners.contains(owner.id) else { return nil }
+                return ["id": thread.id, "name": thread.displayName, "role": thread.role,
+                        "lead": thread.lead, "project": owner.id, "title": owner.projectName,
+                        "last": thread.updated * 1000]
+            }
+    }
+
+    // Keep only observed questions, scoped to this dashboard and the originating turn.
+    struct PendingVisits: Sendable {
+        fileprivate var requests: [String: (turn: String, request: [String: String])] = [:]
+        fileprivate var returningUntil: [String: Int] = [:]
+    }
+
+    func snapshot(now: Int = Int(Date().timeIntervalSince1970),
+                  bindings: [String: String] = [:], includeRequests: Bool = true) throws -> [String: Any] {
+        var visits = PendingVisits()
+        return try snapshot(now: now, bindings: bindings, includeRequests: includeRequests, visits: &visits)
+    }
+
+    func snapshot(now: Int = Int(Date().timeIntervalSince1970),
+                  bindings: [String: String] = [:], includeRequests: Bool = true,
+                  visits: inout PendingVisits, approvals: Set<String> = []) throws -> [String: Any] {
+        let base = try baseDirectory()
+        let state = try Index(base.appendingPathComponent("state_5.sqlite"))
+        let catalog = try floors(state)
+        if !includeRequests { visits = PendingVisits() }
+        visits.returningUntil = visits.returningUntil.filter { $0.value > now }
+        let pinned = includeRequests ? approvals.union(visits.requests.keys).union(visits.returningUntil.keys) : []
+        let threads = try threads(state, since: now - Self.recent, pinned: pinned)
+        let historyURL = base.appendingPathComponent("thread_history_1.sqlite")
+        if threads.isEmpty, !catalog.isEmpty, !FileManager.default.fileExists(atPath: historyURL.path) {
+            return ["agents": [], "projects": [], "floors": catalog.map(\.json), "events": [], "now": now * 1000]
+        }
+        let history = try Index(historyURL)
         let index = Dictionary(threads.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let latest = """
             SELECT turn_id, status, started_at, completed_at, duration_ms
@@ -167,7 +375,9 @@ struct CodexFeed {
             guard let owner = thread.root(in: index),
                   let turn = try history.query(latest, [thread.id], Turn.init).first else { continue }
             var last = turn.end > 0 ? turn.end : max(thread.updated, turn.start)
-            guard now - last <= Self.recent else { continue }
+            let previous = visits.requests[thread.id]
+            let prior = previous?.turn == turn.id ? previous?.request : nil
+            guard now - last <= Self.recent || pinned.contains(thread.id) else { continue }
             let (note, log) = try activity(history, thread, turn)
             // The thread index can lag the event log. Reuse this turn's bounded
             // public event list without searching older threads or previous turns.
@@ -180,12 +390,23 @@ struct CodexFeed {
             if let duration = turn.duration, turn.end > 0 || status == "idle" || status == "blocked" {
                 elapsed = max(0, duration / 1000)
             }
+            let request = includeRequests ? attention(state, history, base, thread, turn, prior) : nil
+            // Give the walk home time to finish if the thread index lags the reply.
+            if (prior != nil && request == nil) || (includeRequests && approvals.contains(thread.id)) {
+                visits.returningUntil[thread.id] = now + 15
+            }
             reports.append(Report(thread: thread, owner: owner, turn: turn, status: status,
-                                  note: note, last: last, elapsed: elapsed, log: log))
+                                  note: note, last: last, elapsed: elapsed, log: log, attention: request))
             if status == "working" { active[owner.id, default: 0] += 1 }
             updated[owner.id] = max(last, updated[owner.id] ?? 0)
         }
 
+        visits.requests.removeAll(keepingCapacity: true)
+        for report in reports {
+            if let request = report.attention, request["kind"] != "failed" {
+                visits.requests[report.thread.id] = (report.turn.id, request)
+            }
+        }
         let events = reports.flatMap(\.log).sorted { $0.time > $1.time }.prefix(90).map(\.json)
         reports.sort {
             ($0.status == "working" ? 0 : 1, $0.thread.lead ? 0 : 1, -$0.turn.start, $0.thread.id)
@@ -195,12 +416,96 @@ struct CodexFeed {
             (active[$0.id] == nil ? 1 : 0, -(updated[$0.id] ?? 0), $0.id)
             < (active[$1.id] == nil ? 1 : 0, -(updated[$1.id] ?? 0), $1.id)
         }
-        let projects: [[String: Any]] = owners.map {
-            ["id": $0.id, "name": $0.projectName, "workspace": $0.workspace,
-             "active": active[$0.id] ?? 0, "last": (updated[$0.id] ?? 0) * 1000]
+        let membership = Membership(directory: base, floors: catalog)
+        var floorByOwner = [String: String]()
+        let projects: [[String: Any]] = owners.map { owner in
+            let floor = membership.floor(for: owner, binding: bindings[owner.id])
+            floorByOwner[owner.id] = floor
+            return ["id": owner.id, "name": owner.projectName, "floor": floor,
+                    "workspace": catalog.first { $0.id == floor }?.name ?? "",
+                    "active": active[owner.id] ?? 0, "last": (updated[owner.id] ?? 0) * 1000]
         }
-        let agents = reports.map { $0.json(teamSize: active[$0.owner.id] ?? 0) }
-        return ["agents": agents, "projects": projects, "events": events, "now": now * 1000]
+        let agents = reports.map { $0.json(teamSize: active[$0.owner.id] ?? 0, floor: floorByOwner[$0.owner.id] ?? "") }
+        return ["agents": agents, "projects": projects, "floors": catalog.map(\.json),
+                "events": events, "now": now * 1000]
+    }
+
+    // Match explicit desktop questions to the reply for the same call and turn.
+    // Only the recent tail of the active lead's own local session is eligible.
+    // Skip all other records, including tool arguments, reasoning and answers.
+    private func pendingQuestion(_ state: Index, _ base: URL, _ thread: ThreadInfo, _ turn: Turn,
+                                 _ prior: [String: String]?) -> [String: String]? {
+        guard UUID(uuidString: thread.id) != nil,
+              let path = try? state.query("SELECT rollout_path FROM threads WHERE id=?", [thread.id], { $0.text(0) }).first,
+              path.hasPrefix("/"), path.hasSuffix("-\(thread.id).jsonl") else { return nil }
+        let file = URL(fileURLWithPath: path).standardizedFileURL
+        let root = base.resolvingSymlinksInPath().appendingPathComponent("sessions", isDirectory: true)
+        guard file.resolvingSymlinksInPath().path.hasPrefix(root.path + "/"),
+              (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
+        let fd = open(file.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        guard fd >= 0 else { return prior }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? handle.close() }
+        let limit: UInt64 = 1_048_576
+        guard let size = try? handle.seekToEnd(),
+              (try? handle.seek(toOffset: size > limit ? size - limit : 0)) != nil,
+              let data = try? handle.read(upToCount: Int(limit)) else { return prior }
+        let questions = Data("\"questions\"".utf8)
+        guard prior != nil || data.range(of: questions) != nil else { return nil }
+        let reply = Data("<send_user_message_question_reply>".utf8)
+        var pending = [(id: String, title: String)]()
+        if let key = prior?["key"], let text = prior?["text"] { pending.append((key, text)) }
+        for line in data.split(separator: 10) where line.count < 65536 &&
+            (line.range(of: questions) != nil || line.range(of: reply) != nil) {
+            guard let record = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+                  record["type"] as? String == "event_msg",
+                  let payload = record["payload"] as? [String: Any],
+                  payload["type"] as? String == "item_completed", payload["turn_id"] as? String == turn.id,
+                  let item = payload["item"] as? [String: Any] else { continue }
+            if item["type"] as? String == "AgentMessage",
+               let id = item["id"] as? String, validID(id),
+               let list = item["questions"] as? [[String: Any]],
+               let title = list.first?["title"] as? String {
+                if !pending.contains(where: { $0.id == id }) { pending.append((id, clean(title, limit: 115))) }
+            } else if item["type"] as? String == "UserMessage",
+                      let parts = item["content"] as? [[String: Any]],
+                      let text = parts.first?["text"] as? String, text.hasPrefix("<send_user_message_question_reply>") {
+                let body = text.dropFirst("<send_user_message_question_reply>".count)
+                guard let end = body.range(of: "</send_user_message_question_reply>"),
+                      let answers = try? JSONSerialization.jsonObject(with: Data(body[..<end.lowerBound].utf8)) as? [[String: Any]] else { continue }
+                for answer in answers {
+                    guard let key = answer["questionItemId"] as? String,
+                          let fields = try? JSONSerialization.jsonObject(with: Data(key.utf8)) as? [Any],
+                          fields.count >= 2, let id = fields[1] as? String else { continue }
+                    pending.removeAll { $0.id == id }
+                }
+            }
+        }
+        guard let question = pending.first else { return nil }
+        return ["kind": "question", "key": question.id, "text": question.title.isEmpty ? "Can you check my question in Codex?" : question.title]
+    }
+
+    private func attention(_ state: Index, _ history: Index, _ base: URL, _ thread: ThreadInfo,
+                           _ turn: Turn, _ prior: [String: String]?) -> [String: String]? {
+        let key = validID(turn.id) ? turn.id : String(turn.start)
+        if turn.raw == "failed" {
+            return ["kind": "failed", "key": key, "text": "My task failed. Can you take a look?"]
+        }
+        guard thread.lead else { return nil }
+        if turn.raw == "inProgress" {
+            return pendingQuestion(state, base, thread, turn, prior?["kind"] == "question" ? prior : nil)
+        }
+        guard turn.raw == "completed" else { return nil }
+        // A final reply ending in a question is a hint, not a blocking state.
+        // Check the punctuation in SQLite without returning final reply text.
+        let sql = """
+            SELECT substr(rtrim(json_extract(item_json,'$.text'),char(9)||char(10)||char(13)||' *'),-1) IN ('?','？','؟')
+            FROM thread_items WHERE thread_id=? AND turn_id=? AND item_type='agentMessage'
+            AND CASE WHEN json_valid(item_json) THEN json_extract(item_json,'$.phase') END='final_answer'
+            ORDER BY rollout_ordinal DESC LIMIT 1
+            """
+        guard (try? history.query(sql, [thread.id, turn.id], { $0.number(0) == 1 }).first) == true else { return nil }
+        return ["kind": "followup", "key": key, "text": "Can you check my question in chat?"]
     }
 
     private static let messages = [

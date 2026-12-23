@@ -24,6 +24,7 @@ final class CodexClient {
     var event: ((String, Packet) -> Void)?
     var disconnected: (() -> Void)?
     var approval: ((String, Packet, @escaping (Bool) -> Void) -> Void)?
+    var question: ((Packet, String, @escaping (Packet) throws -> Void) -> Bool)?
     private var child: Process?
     private var input: FileHandle?
     private var sequence = 0
@@ -105,7 +106,9 @@ final class CodexClient {
             DispatchQueue.main.async { [weak self] in self?.lost(epoch) }
         }
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
-        _ = try await rpc("initialize", ["clientInfo": ["name": "agenthq", "title": "AgentHQ", "version": version]])
+        // The local thread queue is still an experimental app-server method.
+        _ = try await rpc("initialize", ["clientInfo": ["name": "agenthq", "title": "AgentHQ", "version": version],
+                                        "capabilities": ["experimentalApi": true]])
         try send(["method": "initialized"])
     }
 
@@ -160,7 +163,15 @@ final class CodexClient {
             let params = object["params"] as? Packet ?? [:]
             guard let id = object["id"] else { event?(method, params); return }
             let epoch = generation
-            if ["item/commandExecution/requestApproval", "item/fileChange/requestApproval"].contains(method) {
+            if method == "item/tool/requestUserInput" {
+                let respond: (Packet) throws -> Void = { [weak self] result in
+                    guard let self, self.generation == epoch else { throw TalkError.disconnected }
+                    try self.send(["id": id, "result": result])
+                }
+                if question?(params, Self.requestKey(id), respond) != true {
+                    try? send(["id": id, "error": ["code": -32602, "message": "Question unavailable"]])
+                }
+            } else if ["item/commandExecution/requestApproval", "item/fileChange/requestApproval"].contains(method) {
                 let reply: (Bool) -> Void = { [weak self] accepted in
                     guard let self, self.generation == epoch else { return }
                     try? self.send(["id": id, "result": ["decision": accepted ? "accept" : "decline"]])
@@ -183,5 +194,9 @@ final class CodexClient {
                 continuation.resume(returning: result)
             } else { continuation.resume(throwing: TalkError.invalid) }
         }
+    }
+
+    static func requestKey(_ value: Any) -> String {
+        value is String ? "s:" + String(describing: value) : "n:" + String(describing: value)
     }
 }

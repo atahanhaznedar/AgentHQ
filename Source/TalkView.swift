@@ -33,11 +33,13 @@ struct TalkView: View {
                     Button("New Codex chat…") { host.startChat() }
                 } label: {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(store.selected?.name ?? "Choose an agent").font(.headline)
-                        Text(store.selected?.title ?? "Local Codex").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(store.openingTitle ?? store.selected?.name ?? "Choose an agent").font(.headline).lineLimit(1)
+                        Text(store.starting ? "New chat" : store.selected?.title ?? "Local Codex")
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }.menuStyle(.borderlessButton).accessibilityLabel("Choose an agent")
+                    .disabled(store.starting)
                 Button(action: host.startChat) { Image(systemName: "square.and.pencil") }
                     .help("New Codex chat").accessibilityLabel("New Codex chat").disabled(store.starting)
                 Button { preferences.toggle() } label: { Image(systemName: "slider.horizontal.3") }
@@ -47,7 +49,9 @@ struct TalkView: View {
             .buttonStyle(.plain).padding(14)
             Divider()
             if let error = store.problem ?? voice.warning { banner(error) }
-            if let chat = store.selected {
+            if let title = store.openingTitle {
+                ProgressView("Opening \(title)…").frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if let chat = store.selected {
                 ConversationView(store: store, chat: chat, voice: voice, accent: accent).id(chat.id)
             } else {
                 ScrollView {
@@ -81,7 +85,7 @@ struct TalkView: View {
     }
 
     private func row(_ id: String, _ name: String, _ title: String) -> String {
-        (store.waiting.contains(id) ? "⚠ " : store.unread.contains(id) ? "● " : "") + name + " · " + String(title.prefix(44))
+        (store.asking.contains(id) ? "? " : store.waiting.contains(id) ? "⚠ " : store.unread.contains(id) ? "● " : "") + name + " · " + String(title.prefix(44))
     }
 
     private var settings: some View {
@@ -128,6 +132,7 @@ private struct ConversationView: View {
         if chat.loading { return "Loading messages…" }
         if chat.sending { return "Sending…" }
         if store.waiting.contains(chat.id) { return "Needs approval" }
+        if !chat.forms.isEmpty { return "Waiting for your answer" }
         if chat.active != nil { return "Working…" }
         if chat.external { return "Active in another client" }
         if chat.leadID != nil { return "Delegated task" }
@@ -158,13 +163,22 @@ private struct ConversationView: View {
                     Text("This delegate belongs to a lead thread. Review the draft there before sending.").font(.callout)
                     Button("Message lead") { store.route(chat) }.disabled(voice.busy)
                 }.padding(12).background(accent.opacity(0.09))
-            } else if chat.external {
+            } else if chat.external && chat.forms.isEmpty && chat.receipt == nil {
                 Text("This turn is running outside AgentHQ. Copy your draft to Codex or refresh after it finishes.")
                     .font(.callout).fixedSize(horizontal: false, vertical: true).padding(12).background(accent.opacity(0.09))
             }
-            transcript
-            Divider()
-            composer
+            if let form = chat.forms.first {
+                AnswerCard(form:form, chat:chat, store:store, accent:accent).id(form.id)
+            } else {
+                if let receipt = chat.receipt {
+                    Label(receipt, systemImage: "checkmark.circle.fill")
+                        .font(.callout).foregroundStyle(accent).fixedSize(horizontal:false, vertical:true)
+                        .padding(12).frame(maxWidth:.infinity, alignment:.leading).background(accent.opacity(0.08))
+                }
+                transcript
+                Divider()
+                composer
+            }
         }
         .onAppear { editing = true }
         .onChange(of: chat.draft) { _ in copied = false }
@@ -180,8 +194,10 @@ private struct ConversationView: View {
                     }
                     if chat.lines.isEmpty && !chat.loading {
                         VStack(spacing: 11) {
-                            Image(systemName: "waveform").font(.title).foregroundStyle(accent)
-                            Text("Talk to \(chat.name)").font(.headline)
+                            Image(systemName: chat.projectID == nil ? "waveform" : "folder.fill")
+                                .font(.title).foregroundStyle(accent)
+                            Text(chat.projectID == nil ? "Talk to \(chat.name)" : "Start work in \(chat.title)")
+                                .font(.headline).multilineTextAlignment(.center)
                             Text("Type or hold the microphone. Review your message, then press Send.").multilineTextAlignment(.center).foregroundStyle(.secondary)
                         }.padding(20).frame(maxWidth: .infinity)
                     }
@@ -256,5 +272,100 @@ private struct ConversationView: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel(voice.listening ? "Finish dictation" : "Dictate message")
             .accessibilityAction { if voice.busy { voice.finish() } else { voice.begin(chat) } }
+    }
+}
+
+private struct AnswerCard: View {
+    @ObservedObject var form: AnswerForm
+    @ObservedObject var chat: Conversation
+    @ObservedObject var store: TalkStore
+    let accent: Color
+    @State private var context = false
+    @State private var picked = Set<String>()
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if form.route == .queue {
+                        Label("Codex will receive your answer after this turn ends. A queued answer can’t unblock this turn.", systemImage: "clock")
+                            .font(.callout).fixedSize(horizontal: false, vertical: true)
+                            .padding(12).background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    if !chat.lines.isEmpty {
+                        DisclosureGroup("Conversation context", isExpanded: $context) {
+                            ForEach(chat.lines.suffix(6)) { line in
+                                Text(verbatim: (line.user ? "You" : chat.name) + " · " + line.text)
+                                    .font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.vertical, 4)
+                            }
+                        }.foregroundStyle(.secondary)
+                    }
+                    ForEach(form.fields) { field in
+                        fieldView(field)
+                    }
+                    if form.answers.values.reduce(0, { $0 + $1.utf8.count }) > 32000 {
+                        banner("Please shorten your answers to 32 KB in total.")
+                    }
+                    if let error = form.error { banner(error) }
+                }.padding(16).disabled(form.sending)
+            }
+            Divider()
+            HStack {
+                if form.sending { ProgressView().controlSize(.small) }
+                Text(form.sending ? "Waiting for Codex…" : "\(form.answers.values.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.count) of \(form.fields.count) answered")
+                    .font(.callout).foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    Task { await store.submit(form, in: chat) }
+                } label: {
+                    Label(form.route == .queue ? "Queue answer" : "Send answer",
+                          systemImage: form.route == .queue ? "clock" : "arrow.up.circle.fill")
+                }.buttonStyle(.borderedProminent).tint(Color(red: 0.02, green: 0.43, blue: 0.34))
+                    .disabled(!form.valid || chat.loading || chat.sending)
+            }.padding(14)
+        }
+    }
+
+    private func fieldView(_ field: AnswerForm.Field) -> some View {
+        let binding = Binding(get: { form.answers[field.id] ?? "" }, set: { form.answers[field.id] = $0 })
+        return VStack(alignment: .leading, spacing: 9) {
+            Text(verbatim: field.title).font(.headline).fixedSize(horizontal: false, vertical: true)
+            ForEach(field.choices.indices, id: \.self) { i in
+                let choice = field.choices[i]
+                let selected = binding.wrappedValue == choice
+                Button {
+                    picked.insert(field.id)
+                    binding.wrappedValue = choice
+                } label: {
+                    HStack(alignment: .top, spacing: 9) {
+                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(selected ? accent : Color.secondary)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(verbatim: choice).fontWeight(.medium)
+                            if field.hints.indices.contains(i), !field.hints[i].isEmpty {
+                                Text(verbatim: field.hints[i]).font(.callout).foregroundStyle(.secondary)
+                            }
+                        }.fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }.padding(10).background(selected ? accent.opacity(0.13) : Color(nsColor: .textBackgroundColor),
+                                             in: RoundedRectangle(cornerRadius: 10))
+                }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+            }
+            if field.custom {
+                if picked.contains(field.id) {
+                    Button("Write a different answer") {
+                        picked.remove(field.id)
+                        binding.wrappedValue = ""
+                    }
+                        .buttonStyle(.link)
+                } else if field.secret {
+                    SecureField("Private answer", text: binding).accessibilityLabel(field.title)
+                } else {
+                    TextField(field.choices.isEmpty ? "Your answer" : "Choose above or type your own answer", text: binding, axis: .vertical)
+                        .lineLimit(1...6).textFieldStyle(.roundedBorder).accessibilityLabel(field.title)
+                }
+            }
+        }
     }
 }

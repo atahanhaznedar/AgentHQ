@@ -9,6 +9,7 @@ struct MenuAgent: Identifiable {
     let elapsed: Int?
     let steps: [Step]
     let avatar: Int
+    let questionID: String?
 
     struct Step {
         let message: String
@@ -67,11 +68,13 @@ struct MenuSnapshot {
                 return .init(message: text.prefix(1).uppercased() + text.dropFirst(),
                              date: Date(timeIntervalSince1970: Double(time) / 1000))
             }
+            let cue = row["attention"] as? [String:String]
             let agent = MenuAgent(id: id, name: name, role: row["role"] as? String ?? "Agent",
                                   thread: titles[project] ?? "Codex thread", projectID: project, note: notes[project] ?? "",
                                   state: state, turn: row["turn"] as? String ?? "Unknown",
                                   lead: row["lead"] as? Bool == true, elapsed: row["elapsed"] as? Int,
-                                  steps: steps, avatar: row["avatar"] as? Int ?? 0)
+                                  steps: steps, avatar: row["avatar"] as? Int ?? 0,
+                                  questionID: cue?["kind"] == "question" ? cue?["key"] : nil)
             agents.append(agent)
             if agent.active { running.insert(project) }
         }
@@ -91,6 +94,7 @@ final class MenuModel: ObservableObject {
     }
     var resize: (() -> Void)?
     var showDashboard: ((String?) -> Void)?
+    var showSettings: (() -> Void)?
     var refresh: (() -> Void)?
     func select(_ id: String?) {
         selected = id

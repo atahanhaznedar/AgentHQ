@@ -228,6 +228,8 @@ struct ActivityPanel: View {
             .foregroundStyle(accent)
             .help(releases.available == nil ? "Check GitHub for updates" : "Install the signed update and restart AgentHQ")
             Menu {
+                Button("Office Settings…") { model.showSettings?() }
+                Divider()
                 Button("Check for Updates…") { releases.check() }.disabled(releases.checking || releases.installing)
                 Toggle("Check daily on GitHub", isOn: Binding(get: { releases.automatic },
                                                               set: { releases.setAutomatic($0) }))
@@ -240,8 +242,8 @@ struct ActivityPanel: View {
                 Image(systemName: "gearshape")
             }
             .menuStyle(.borderlessButton).fixedSize()
-            .accessibilityLabel("Update settings")
-            .help("Update settings")
+            .accessibilityLabel("Settings")
+            .help("Office and update settings")
         }
         .font(.system(size: 12))
         .frame(height: 35)

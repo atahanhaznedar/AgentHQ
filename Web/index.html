@@ -19,10 +19,12 @@
     <link rel="stylesheet" href="scenes.css" />
     <link rel="stylesheet" href="people.css" />
     <link rel="stylesheet" href="cafe.css" />
+    <link rel="stylesheet" href="floors.css" />
     <script defer src="actions.js"></script>
     <script defer src="paths.js"></script>
     <script defer src="cafe.js"></script>
     <script defer src="motion.js"></script>
+    <script defer src="floors.js"></script>
     <script defer src="app.js"></script>
   </head>
   <body>
@@ -66,17 +68,18 @@
       <section class="floor card" aria-label="Interactive office">
         <div class="toolrow">
           <div class="office-title">
-            <h1><button id="scenery" aria-haspopup="dialog" aria-controls="modal" title="Choose workspace (⌘3)">
-              <span id="scene-name">Codex Office</span><span data-icon="chevron-down"></span>
+            <h1><button id="floor-switcher" aria-haspopup="dialog" aria-controls="modal" title="Switch project floor">
+              <span id="floor-number" aria-hidden="true">–</span>
+              <span id="floor-name">Project floors</span><span data-icon="chevron-down"></span>
             </button></h1>
             <button id="live" disabled>Connecting</button>
           </div>
           <div class="tools">
-            <label class="picker" for="project">
-              <span data-icon="layers"></span><span id="project-name">All threads</span
-              ><span data-icon="chevron-down"></span>
-              <select id="project" aria-label="Filter by Codex thread"></select>
-            </label>
+            <button type="button" id="floor-roster" aria-haspopup="dialog" title="All agents on this floor, including older chats">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a6 5 0 0 1 6-5h2a6 5 0 0 1 6 5v1M16 5a3.5 3.5 0 0 1 0 7m2 3a5 5 0 0 1 4 5"/></svg>
+              <span>Agents</span>
+            </button>
+            <button type="button" class="primary" id="start-work" disabled><span data-icon="plus"></span><span id="start-label">Start work</span></button>
             <label class="icon-btn" id="theme">
               <svg class="sun" viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="12" cy="12" r="4" />
@@ -110,6 +113,19 @@
             ></button>
             <button
               class="icon-btn"
+              id="settings"
+              aria-haspopup="dialog"
+              aria-controls="modal"
+              aria-label="Settings"
+              title="Settings (⌘,)"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9.6 4.5 10 2h4l.4 2.5 1.7.7 2.1-1.5 2.8 2.8-1.5 2.1.7 1.7 2.5.4v4l-2.5.4-.7 1.7 1.5 2.1-2.8 2.8-2.1-1.5-1.7.7-.4 2.5h-4l-.4-2.5-1.7-.7-2.1 1.5L3 18.9l1.5-2.1-.7-1.7-2.5-.4v-4l2.5-.4.7-1.7L3 6.5l2.8-2.8 2.1 1.5Z" transform="translate(0 -.7)" />
+                <circle cx="12" cy="12" r="3.6"/>
+              </svg>
+            </button>
+            <button
+              class="icon-btn"
               id="expand"
               aria-label="Expand office"
               title="Expand office"
@@ -120,8 +136,8 @@
               id="toggle"
               aria-expanded="true"
               aria-controls="overview"
-              aria-label="Hide thread sidebar"
-              title="Hide thread sidebar"
+              aria-label="Hide floors and activity"
+              title="Hide floors and activity"
               data-icon="panel-right-close"
             ></button>
           </div>
@@ -181,20 +197,20 @@
         </div>
         <div class="floor-bottom">
           <div class="filters" role="group" aria-label="Filter by status"></div>
-          <div class="pager" role="group" aria-label="Office floors" hidden>
+          <div class="pager" role="group" aria-label="Rooms on this floor" hidden>
             <button
               class="icon-btn"
               id="prev"
-              title="Previous floor"
-              aria-label="Previous floor"
+              title="Previous room"
+              aria-label="Previous room"
               data-icon="arrow-right"
             ></button>
             <span id="page" aria-live="polite"></span>
             <button
               class="icon-btn"
               id="next"
-              title="Next floor"
-              aria-label="Next floor"
+              title="Next room"
+              aria-label="Next room"
               data-icon="arrow-right"
             ></button>
           </div>
@@ -211,21 +227,31 @@
           </div>
         </div>
       </section>
-      <aside id="overview" aria-label="Threads and activity">
-        <section class="card projects">
+      <aside id="overview" aria-label="Floors, threads and activity">
+        <section class="card floor-directory">
           <div class="heading">
-            <h2>Codex threads</h2>
-            <span class="count">0</span><button class="link" id="about">How it works</button>
+            <h2>Project floors</h2>
+            <button class="link" id="manage-floors" aria-haspopup="dialog">Manage</button>
           </div>
-          <div id="project-list"></div>
+          <nav id="floor-list" aria-label="Project floors"></nav>
           <div class="sync" id="sync">Checking local activity…</div>
         </section>
-        <section class="card recent">
-          <div class="heading">
-            <h2>Activity feed</h2>
-            <button class="link" id="history">View all <span data-icon="arrow-right"></span></button>
+        <section class="card projects">
+          <div class="heading floor-tabs">
+            <button id="threads-tab" aria-pressed="true" aria-controls="thread-panel">Threads <span class="count">0</span></button>
+            <button id="activity-tab" aria-pressed="false" aria-controls="feed">Activity</button>
+            <button class="link" id="about" aria-label="How it works" title="How it works">?</button>
+            <button class="link" id="history" hidden>View all <span data-icon="arrow-right"></span></button>
           </div>
-          <div id="feed"></div>
+          <div id="thread-panel">
+            <label class="picker" for="project">
+              <span data-icon="layers"></span><span id="project-name">All threads</span>
+              <span data-icon="chevron-down"></span>
+              <select id="project" aria-label="Filter by Codex thread"></select>
+            </label>
+            <div id="project-list"></div>
+          </div>
+          <div id="feed" hidden></div>
         </section>
       </aside>
     </main>

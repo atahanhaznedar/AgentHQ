@@ -137,7 +137,20 @@
     for (let p=b; p!==a; p=prev.get(p)) steps.unshift(p);
     return steps;
   }
-  const api = Object.freeze({segments, places, seats, lounge, nearest, distance, route, steer, manager, counter, aisle});
+  // Stop beside the manager on the incoming path, including around corners.
+  function approach(from, managerPosition) {
+    let remaining = 1.45, p = managerPosition;
+    for (const q of route(managerPosition, from)) {
+      const length = distance(p, q);
+      if (length >= remaining) return p.map((v, i) => v + (q[i] - v) * remaining / length);
+      remaining -= length;
+      p = q;
+    }
+    if (distance(p, managerPosition) > .95) return p;
+    return Object.keys(headings).map(dir => steer(managerPosition, dir, 1.4))
+      .sort((a,b) => distance(b, managerPosition) - distance(a, managerPosition))[0];
+  }
+  const api = Object.freeze({segments, places, seats, lounge, nearest, distance, route, steer, approach, manager, counter, aisle});
   if (typeof module !== 'undefined') module.exports = api;
   else window.OfficePaths = api;
 })();

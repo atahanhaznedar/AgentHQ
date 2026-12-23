@@ -93,6 +93,9 @@ async function run(browser) {
   await step(4.005, P.aisle);
   assert.ok(P.distance(await position(), [4.005, P.aisle]) < .02);
   await click('#paths');
+  // Install before motion schedules a frame. A pending native frame from
+  // a cancelled visit cannot be advanced by the simulated clock.
+  await page.clock.install();
   await click('#motion');
   await click('#visit');
   await click('[data-id=person4].agent');
@@ -102,7 +105,6 @@ async function run(browser) {
 
   // Advance simulated frames while preserving the motion controller's actual
   // requestAnimationFrame callbacks, including corners and seat handoffs.
-  await page.clock.install();
   const expected = [];
   const hold = async (key, ms) => {
     await page.keyboard.down(key);

@@ -1,11 +1,12 @@
-/* Read-only local Codex viewer. This UI has no agent command channel. */
+/* Local Codex monitor. Native chat handles all writing and sending. */
 (() => {
   'use strict';
   let office = { agents: [], projects: [], events: [], now: Date.now() };
   let phase = 'connecting',
     paused = false,
-    floor = 0,
-    floorCount = 1,
+    room = 0,
+    displayedRoom = 0,
+    roomCount = 1,
     request,
     pendingAgent = '',
     lastSync = 0;
@@ -63,6 +64,23 @@
     window.webkit.messageHandlers.office.postMessage('talk:' + id)
       .catch(() => notify('This chat is no longer available'));
   });
+  const floors = window.ProjectFloors.create({
+    $, esc, icon, avatar, active, notify, needsInput: a => !!requestFor(a),
+    show(title, html) {
+      dialogView = 'floors';
+      showDialog(title, html);
+    },
+    changed(snapshot) {
+      movement.cancel();
+      office = organize(snapshot);
+      reset();
+      render();
+      pan.scrollTo({left: 0, top: 0});
+      if (matchMedia('(max-width:1000px)').matches) $('.floor').scrollIntoView({block:'start',behavior:motion()});
+    },
+  });
+  const here = item => floors.onFloor(item);
+  const floorName = a => floors.floorFor(a.floor)?.name || 'Others';
   // Every set uses the same camera and walkable aisles. Only replace scenery,
   // preserving agent elements, keyboard focus, filters, zoom and current trips.
   const spaces = {
@@ -72,7 +90,6 @@
     orbit: { name: 'Orbit Station', detail: 'Earthrise and a starlit sky' },
   };
   const backgrounds = (key) => ['assets/' + key + '.webp', 'assets/' + key + '-night.webp'];
-  const scenery = $('#scenery');
   // WebKit can reject CSS masks loaded from file: URLs. Composite the local
   // room and its transparent Blender pass once per scene or lighting change.
   const foreground = $('.foreground');
@@ -118,14 +135,12 @@
     scene.style.setProperty('--room-night', 'url("' + night + '")');
     root.dataset.scene = key;
     paintForeground();
-    $('#scene-name').textContent = spaces[key].name;
-    scenery.setAttribute('aria-label', 'Choose workspace · ' + spaces[key].name);
     $('.floor').setAttribute('aria-label', spaces[key].name);
     $('.atmosphere').innerHTML = key === 'office' ? '' : '<i></i>'.repeat(6);
   }
   showSpace(Object.hasOwn(spaces, window.officeScene) ? window.officeScene : 'office');
-  scenery.onclick = () => {
-    dialogView = 'scenery';
+  $('#settings').onclick = () => {
+    dialogView = 'settings';
     const current = document.documentElement.dataset.scene;
     const cards = Object.entries(spaces).map(([key, space]) => {
       const [day, night] = backgrounds(key);
@@ -135,7 +150,16 @@
         <span class="scene-check">${icon('check')}</span>
       </button>`;
     }).join('');
-    showDialog('Choose workspace', '<div class="space-list">' + cards + '</div>');
+    showDialog('Settings', '<div class="office-options"><h3 id="office-design">Office design</h3>' +
+      '<label>Lighting<select id="settings-light"><option value="auto">Automatic</option>' +
+      '<option value="day">Day</option><option value="night">Night</option></select></label></div>' +
+      '<div class="space-list" role="group" aria-labelledby="office-design">' + cards + '</div>');
+    const light = $('#settings-light');
+    light.value = lighting.value;
+    light.onchange = () => {
+      lighting.value = light.value;
+      lighting.dispatchEvent(new Event('change'));
+    };
     $('.scene-choice[aria-pressed=true]', modal).focus({ preventScroll: true });
     const list = $('.space-list', modal);
     list.onclick = async (e) => {
@@ -166,6 +190,7 @@
     document.documentElement.dataset.theme = night ? 'night' : 'day';
     paintForeground();
     lighting.value = mode;
+    if ($('#settings-light')) $('#settings-light').value = mode;
     $('#lighting-label').textContent = mode === 'auto' ? 'Auto' : sceneName;
     lighting.title = mode === 'auto'
       ? 'Automatic lighting · ' + sceneName + ' until ' + (night ? '07:00' : '19:00') + ' local time'
@@ -240,7 +265,7 @@
   ];
   const mapButton = (id) => $('.agent[data-id="' + id + '"]');
   const members = (id) => office.agents.filter((a) => a.project === id);
-  const recent = (a) => a.status === 'idle' || a.status === 'stale';
+  const recent = a => (a.status === 'idle' || a.status === 'stale') && !requestFor(a) && !movement.visiting(a.id);
   const teamLabel = (a) => (a.lead ? 'Lead' : 'Subagent');
   const stamp = (ms) =>
     new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -286,6 +311,11 @@
   // Only short, explicitly initiated chat activity is projected onto the map.
   // No conversation history, drafts or voice audio enters the page.
   const conversations = new Map();
+  // An approval belongs to the native chat. Only its state crosses the bridge.
+  const approvals = new Map();
+  const requestFor = a => approvals.get(a.id) || a.attention;
+  const attentionTitle = {approval: 'Permission needed', question: 'Question for you',
+    followup: 'Question in chat', failed: 'Task failed'};
   function decorateChat(id, el) {
     if (!el) return;
     const previous = el.querySelector('.chat-bubble');
@@ -302,6 +332,12 @@
     if (!previous) el.appendChild(bubble);
   }
   window.addEventListener('office-talk', ({ detail: { id, state, text } }) => {
+    const hadApproval = approvals.has(id);
+    if (state === 'approval') {
+      if (!hadApproval) approvals.set(id, {key:'approval-' + Date.now(), kind:'approval',
+        text:'Can you review my permission request in AgentHQ Chat?'});
+    } else if (state === 'approvalResolved' || state === 'offline') approvals.delete(id);
+    else if (hadApproval) return;
     const labels = { chat: 'In chat', listening: 'Listening…', thinking: 'Thinking…',
       typing: 'Typing…', approval: 'Needs approval', reply: text || 'Replied', offline: 'Disconnected' };
     const prior = conversations.get(id);
@@ -316,6 +352,7 @@
       conversations.set(id, entry);
     }
     decorateChat(id, mapButton(id));
+    if (hadApproval !== approvals.has(id)) render();
   });
   // Retain a keyed DOM node per visible session so live updates preserve focus and animation.
   function person(a, index) {
@@ -331,27 +368,38 @@
       };
       $('.agents').appendChild(b);
     }
-    const key = JSON.stringify([a.name, a.role, a.summary, a.task, a.status, a.turn, face(a)]);
+    const request = requestFor(a);
+    const key = JSON.stringify([a.name, a.role, a.summary, a.task, a.status, a.turn, face(a), request]);
     b.classList.toggle('chosen', highlighted === a.id || inspector === a.id);
     if (b.dataset.content === key) return b;
     b.dataset.content = key;
     b.dataset.status = a.status;
     dress(b, face(a));
-    const badge = a.status === 'blocked' ? '<span class="warning" aria-hidden="true">!</span>' : '';
+    const badge = a.status === 'blocked' ? '<span class="warning" aria-hidden="true">!</span>' :
+      request ? '<span class="warning question-mark" aria-hidden="true">?</span>' : '';
+    b.classList.toggle('needs-input', !!request);
     b.innerHTML = `<span class="figure" aria-hidden="true"></span>
       <span class="tag" aria-hidden="true">
         <span class="tag-line"><i class="dot"></i><b>${esc(a.name)}</b></span>
         <span class="snippet">${esc(a.summary)}</span>
         <span class="context">${esc(stateText(a))} · ${esc(a.lead ? 'Lead' : short(project(a.project)?.name || 'Subagent', 24))}</span>
-      </span>${badge}<span class="sr-only">${esc(a.name)} ${esc(a.task)}. ${esc(stateText(a))}.</span>`;
+      </span>${badge}<span class="sr-only">${esc(a.name)} ${esc(a.task)}. ${esc(stateText(a))}.</span>
+      ${request ? '<span class="visit-question"><b>' + esc(a.name) +
+        (request.kind === 'question' ? ' · Enter to answer' : '') + '</b>' + esc(request.text) + '</span>' : ''}`;
     decorateChat(a.id, b);
     return b;
   }
 
-  // Seven desk/table positions per floor, plus lounge seats for recent finishes.
+  // A project floor can use multiple rooms, each with seven work positions.
   function pagesFor(agents) {
     const working = agents.filter((a) => !recent(a));
     const lounge = agents.filter(recent);
+    // A long wait can move a quiet turn behind the other active rooms in the feed.
+    // Keep the visitor in the current room while the user is still on this floor.
+    const index = working.findIndex(a => movement.visiting(a.id));
+    if (index >= 0 && Math.floor(index / 7) !== displayedRoom && working.length > displayedRoom * 7) {
+      working.splice(displayedRoom * 7, 0, working.splice(index, 1)[0]);
+    }
     const pages = [];
     while (working.length || lounge.length) {
       const onDuty = working.splice(0, 7);
@@ -381,6 +429,10 @@
         slots[i] = null;
       }
     }
+    // Keep an occupied desk reserved while its owner comes over for help.
+    for (const a of available) {
+      if (requestFor(a) || movement.visiting(a.id)) put(a, slots.indexOf(movement.seatOf(a.id)));
+    }
     put(
       available.find((a) => a.status === 'blocked' || /\b(review|qa|test|tests)\b/i.test(a.role)),
       4,
@@ -408,7 +460,7 @@
       window.OfficeActions.update(el, a, icon);
       el.classList.toggle('seated', !recent(a));
       el.classList.toggle('compact', recent(a) && lounge.length >= 3);
-      movement.place(el, a, places.get(a.id));
+      movement.place(el, {...a, attention:requestFor(a)}, places.get(a.id));
     });
     movement.sync();
   }
@@ -480,7 +532,7 @@
   function matches(a) {
     return (
       !query ||
-      [a.name, a.role, a.summary, a.task, a.note, a.log[0]?.message, project(a.project)?.name, stateText(a)]
+      [a.name, a.role, a.summary, a.task, a.note, a.log[0]?.message, project(a.project)?.name, floorName(a), stateText(a)]
         .filter(Boolean)
         .join(' ')
         .toLowerCase()
@@ -519,7 +571,7 @@
               '<span><strong>' +
               esc(a.name) +
               ' · ' +
-              esc(a.role) +
+              esc(a.role) + ' · ' + esc(floorName(a)) +
               '</strong><small>' +
               esc(a.summary) +
               ' · ' +
@@ -530,7 +582,7 @@
       results.hidden = false;
       input.setAttribute('aria-expanded', 'true');
     }
-    floor = 0;
+    room = 0;
     applyFilters();
   }
   function chooseMatch(id) {
@@ -591,7 +643,8 @@
   }
   function showDialog(title, body) {
     modal.innerHTML = heading(title, 'dialog-title') + '<div class="dialog-body">' + body + '</div>';
-    modal.showModal();
+    if (!modal.open) modal.showModal();
+    else $('[data-close]', modal)?.focus({ preventScroll: true });
     modal.scrollTop = 0;
   }
   $('#appearance').onclick = () => {
@@ -665,19 +718,20 @@
   }
 
   function applyFilters() {
-    if (projectFilter && !project(projectFilter)) projectFilter = '';
+    if (projectFilter && (!project(projectFilter) || !here(project(projectFilter)))) projectFilter = '';
     const candidates = office.agents.filter(
-      (a) => matches(a) && (!projectFilter || a.project === projectFilter),
+      (a) => here(a) && matches(a) && (!projectFilter || a.project === projectFilter),
     );
     const pages = pagesFor(candidates.filter((a) => status === 'all' || a.status === status));
-    floorCount = pages.length;
+    roomCount = pages.length;
     const preferred = inspector || highlighted;
     const followed = preferred ? pages.findIndex((row) => row.some((a) => a.id === preferred)) : -1;
-    floor = followed >= 0 ? followed : Math.max(0, Math.min(floor, floorCount - 1));
-    pageAgents = pages[floor] || [];
+    room = followed >= 0 ? followed : Math.max(0, Math.min(room, roomCount - 1));
+    pageAgents = pages[room] || [];
+    displayedRoom = room;
     positionMap();
-    $('.pager').hidden = floorCount < 2;
-    const text = 'Floor ' + (floor + 1) + ' / ' + floorCount;
+    $('.pager').hidden = roomCount < 2;
+    const text = 'Room ' + (room + 1) + ' / ' + roomCount;
     if ($('#page').textContent !== text) $('#page').textContent = text;
     for (const b of $$('.filters button')) {
       const value = b.dataset.status;
@@ -691,25 +745,26 @@
     $('.picker').classList.toggle('active', !!projectFilter);
     for (const b of $$('.project-btn')) b.setAttribute('aria-pressed', b.dataset.filter === projectFilter);
     $('#no-results').hidden = pageAgents.length > 0;
-    $('#empty').textContent = office.agents.length
-      ? 'No matching agents'
-      : phase === 'offline'
-        ? 'Local connection unavailable'
-        : phase === 'connecting'
-          ? 'Connecting to local Codex…'
-          : 'No Codex activity in the last 15 minutes';
-    $('#reset').hidden = !office.agents.length;
+    const filtered = query || status !== 'all' || projectFilter;
+    const f = floors.current();
+    $('#empty').textContent = phase === 'offline' ? 'Local connection unavailable'
+      : phase === 'connecting' ? 'Connecting to local Codex…'
+      : filtered ? 'No matching agents on this floor'
+      : f.id && !f.roots.some(r => r.available) ? 'Project folder unavailable · Check it in Codex'
+      : f.id ? 'No recent agents · Start work or reopen a chat in Agents'
+      : 'No recent activity outside projects';
+    $('#reset').hidden = !filtered;
   }
   function reset() {
     query = projectFilter = input.value = highlighted = '';
     status = 'all';
-    floor = 0;
+    room = 0;
     hideMatches();
     applyFilters();
   }
   function filterByProject(id) {
     highlighted = '';
-    floor = 0;
+    room = 0;
     hideMatches();
     projectFilter = id;
     applyFilters();
@@ -717,6 +772,7 @@
   }
   function reveal(id) {
     if (!agent(id)) return;
+    if (!here(agent(id))) floors.choose(agent(id).floor);
     if (modal.open) modal.close();
     highlight(id);
     mapButton(id)?.focus({ preventScroll: true });
@@ -726,9 +782,9 @@
     reveal(id);
   }
   function nextPage(step) {
-    if (floorCount < 2) return;
+    if (roomCount < 2) return;
     highlighted = '';
-    floor = (floor + step + floorCount) % floorCount;
+    room = (room + step + roomCount) % roomCount;
     applyFilters();
     if (zoom > 1) pan.scrollTo({ left: 0, top: 0, behavior: motion() });
   }
@@ -751,7 +807,7 @@
       office.agents
         .map(
           (a) => `<button class="feed-item roster" data-inspect="${a.id}" data-status="${a.status}">
-      ${avatar(a)}<span><b>${esc(a.name)}</b> · ${esc(a.role)}<span class="subline">${esc(project(a.project).name)}</span>
+      ${avatar(a)}<span><b>${esc(a.name)}</b> · ${esc(a.role)}<span class="subline">${esc(floorName(a))} · ${esc(project(a.project).name)}</span>
       <span class="subline">${esc(a.log[0]?.message || a.turn)} · ${timeTag(a.log[0]?.time || a.last)}</span></span>
       <span class="state"><i class="dot"></i>${esc(stateText(a))}</span></button>`,
         )
@@ -779,7 +835,12 @@
     );
     const known = new Set(snapshot.agents.map((a) => a.id));
     for (const id of skinMap.keys()) if (!known.has(id)) skinMap.delete(id);
-    for (const occupants of pagesFor(snapshot.agents)) {
+    const grouped = new Map();
+    for (const a of snapshot.agents) {
+      if (!grouped.has(a.floor)) grouped.set(a.floor, []);
+      grouped.get(a.floor).push(a);
+    }
+    for (const occupants of [...grouped.values()].flatMap(pagesFor)) {
       const used = new Set();
       for (const a of occupants) {
         let skin = skins[a.avatar] ?? skinMap.get(a.id);
@@ -792,6 +853,9 @@
   }
   let teamSignature = '';
   function overview() {
+    floors.render(phase === 'live');
+    const threads = office.projects.filter(here);
+    const events = office.events.filter(e => agent(e.agent) && here(agent(e.agent)));
     const values = [
       office.agents.length,
       office.agents.filter(active).length,
@@ -799,19 +863,20 @@
       office.projects.length,
     ];
     $$('.stat b').forEach((b, i) => (b.textContent = values[i]));
-    $('.count').textContent = office.projects.length;
+    $('.count').textContent = threads.length;
+    $('.picker').hidden = threads.length < 2 && !projectFilter;
     const signature = JSON.stringify([
-      office.projects.map((p) => [p.id, p.name, p.active, p.workspace]),
+      floors.current().id, office.projects.map((p) => [p.id, p.name, p.active, p.workspace, p.floor]),
       office.agents.map((a) => [a.id, a.name, a.project, a.status, face(a)]),
     ]);
     if (teamSignature !== signature) {
       teamSignature = signature;
       $('#project').innerHTML =
         '<option value="">All threads</option>' +
-        office.projects.map((p) => '<option value="' + p.id + '">' + esc(p.name) + '</option>').join('');
+        threads.map((p) => '<option value="' + p.id + '">' + esc(p.name) + '</option>').join('');
       replaceKeepingFocus(
         $('#project-list'),
-        office.projects
+        threads
           .map((p, i) => {
             const list = members(p.id);
             const description = p.active
@@ -826,15 +891,15 @@
           <div class="assigned">${list.map((a) => `<button data-locate="${a.id}" title="Locate ${esc(a.name)} · ${esc(a.role)}" aria-label="Locate ${esc(a.name)} · ${esc(a.role)}">${avatar(a)}</button>`).join('')}
           <small>${description}</small></div></article>`;
           })
-          .join('') || '<p class="empty">Start a task in Codex to populate the office.</p>',
+          .join('') || '<p class="empty">No active threads in the last 15 minutes. Open Agents for saved conversations.</p>',
       );
     }
-    const activityKey = teamSignature + JSON.stringify(office.events);
+    const activityKey = teamSignature + JSON.stringify(events);
     if (lastActivity !== activityKey) {
       lastActivity = activityKey;
-      replaceKeepingFocus($('#feed'), activity(office.events.slice(0, 12)));
+      replaceKeepingFocus($('#feed'), activity(events.slice(0, 12)));
       if (modal.open && dialogView === 'history')
-        replaceKeepingFocus($('#all-events'), activity(office.events));
+        replaceKeepingFocus($('#all-events'), activity(events));
     }
     if (modal.open && dialogView === 'directory') {
       const key = JSON.stringify([teamSignature, office.agents.map((a) => a.log[0])]);
@@ -850,6 +915,7 @@
   }
   function inspect(id) {
     if (!agent(id)) return;
+    if (!here(agent(id))) floors.choose(agent(id).floor);
     if (modal.open) modal.close();
     inspector = id;
     highlight('');
@@ -872,6 +938,7 @@
       return;
     }
     const p = project(a.project);
+    const request = requestFor(a);
     const lead = agent(a.project);
     const team = members(a.project);
     const key = JSON.stringify([
@@ -881,6 +948,7 @@
       a.status,
       a.note,
       a.task,
+      request,
       a.log,
       p.name,
       phase,
@@ -912,7 +980,8 @@
         <div class="identity">${avatar(a)}<div><h2>${esc(a.name)}</h2><p>${esc(teamLabel(a))}</p></div>
         <span class="state" data-status="${a.status}"><i class="dot"></i>${esc(stateText(a))}</span></div>
         <div class="sync">${notice}</div>
-        <button class="primary talk-open" data-talk-open>${icon('messages-square')}Open chat</button>
+        ${request ? '<p class="attention-detail"><b>' + esc(attentionTitle[request.kind]) + '</b>' + esc(request.text) + '</p>' : ''}
+        <button class="primary talk-open" data-talk-open>${icon('messages-square')}${request?.kind === 'question' ? 'Answer question' : 'Open chat'}</button>
         <div class="visit-options">
           <button data-visit>${icon('messages-square')}Walk over &amp; chat</button>
           <button data-break>${icon('coffee')}Take a break</button>
@@ -1000,21 +1069,34 @@
         '</div>',
     );
   };
-  $('#history').onclick = () => {
+  function showActivity(value) {
+    $('#threads-tab').setAttribute('aria-pressed', !value);
+    $('#activity-tab').setAttribute('aria-pressed', value);
+    $('#thread-panel').hidden = $('#about').hidden = value;
+    $('#feed').hidden = $('#history').hidden = !value;
+  }
+  $('#threads-tab').onclick = () => showActivity(false);
+  $('#activity-tab').onclick = () => showActivity(true);
+  function showHistory() {
     dialogView = 'history';
-    showDialog('Activity feed', '<div id="all-events">' + activity(office.events) + '</div>');
-  };
+    const events = office.events.filter(e => agent(e.agent) && here(agent(e.agent)));
+    showDialog('Activity · ' + floors.current().name, '<div id="all-events">' + activity(events) + '</div>');
+  }
+  $('#history').onclick = showHistory;
   $('#about').onclick = () => {
     dialogView = 'about';
     showDialog(
       'Local Codex monitor',
       `<section class="about">
       <p>AgentHQ checks this Mac’s Codex records every two seconds. Pausing the dashboard leaves the menu bar and Codex running. Choose Quit AgentHQ to stop monitoring.</p>
+      <h3>Project floors</h3><p>Each local Codex project has a floor. Others collects work outside projects. Choose Manage to hide or restore floors. The top totals and search cover active floors. The menu bar still monitors the whole Mac.</p>
+      <h3>Start work</h3><p>Open a project and choose Start work to begin a chat in its folder. Choose Agents to find older conversations. New chat on Others lets you pick a folder.</p>
       <h3>Who’s here</h3><p>Each lead represents a conversation. Its short name uses the last four characters of its thread ID. Delegates use Codex nicknames and assignment labels. Select a thread to isolate the team.</p>
       <h3>Reading the floor</h3><p>Working means one turn is in progress. Team means multiple turns are running in the same conversation. It does not imply a meeting. Failed marks a failed turn. Quiet means the last update was more than five minutes ago. Completed and interrupted turns move to the lounge.</p>
       <p>Sessions leave the view after 15 minutes without updates. The displayed times and events reflect the latest turn. The people and seating are illustrative. Codex does not report a completion percentage here.</p>
+      <h3>When an agent visits</h3><p>Agents wait beside you until you answer. Press Enter to answer in AgentHQ Chat. Choose an option or type an answer, then review and send. Send answer reaches the current AgentHQ turn. Queue answer adds a reply for the next turn of a conversation running elsewhere. Permissions have their own prompt. Use × to dismiss a failed task or optional follow-up without retrying it.</p>
       <h3>Talk to Codex</h3><p>Select an agent and choose Open chat. You can also press ⌘J or use Chat in the menu bar. Chat sends your reviewed text to Codex. The voice settings let you choose a language, a hold-to-talk shortcut and spoken replies. A task running in another client must be steered there.</p>
-      <h3>Workspaces</h3><p>Click the workspace name or press ⌘3 to choose Codex Office, Nordic Office, Kyoto Garden or Orbit Station. Your Mac remembers the selection. Agents, filters and activity stay in place.</p>
+      <h3>Workspaces</h3><p>Open Settings (⌘,) to choose Codex Office, Nordic Office, Kyoto Garden or Orbit Station. Your Mac remembers the selection. Agents, filters and activity stay in place.</p>
       <h3>Lighting</h3><p>Automatic follows your Mac’s local time. Day starts at 07:00 and night starts at 19:00, even while the display is paused. Use the sun or moon menu to keep any workspace in day or night mode.</p>
       <h3>Explore the office</h3><p>Choose your character under You. Hold an arrow key to walk. Turn at the dotted paths. When a colleague lights up, press Enter or click Chat with their name. You decide when to send a message.</p>
       <p>Use Paths to click a walkway, or choose Visit &amp; chat and pick a colleague to open their chat on arrival. Escape cancels a visit. Choose Café for a break. Codex keeps running while you explore.</p>
@@ -1030,7 +1112,7 @@
     tool(
       '#toggle',
       value ? 'panel-right-close' : 'panel-right-open',
-      value ? 'Hide thread sidebar' : 'Show thread sidebar',
+      value ? 'Hide floors and activity' : 'Show floors and activity',
     );
     sizeMap();
   }
@@ -1045,7 +1127,7 @@
     showSidebar(!sidebar);
     if (matchMedia('(max-width:1000px)').matches) {
       if (sidebar) $('#overview').scrollIntoView({ block: 'start', behavior: motion() });
-      else notify('Threads and activity hidden');
+      else notify('Floors and activity hidden');
     }
   };
   $('#expand').onclick = expand;
@@ -1060,7 +1142,7 @@
     const b = e.target.closest('button');
     if (!b) return;
     status = b.dataset.status;
-    floor = 0;
+    room = 0;
     highlight('');
     const first = $('.agent:not(.dim)');
     if (first && (zoom > 1 || split)) centerOn(first.dataset.id);
@@ -1081,7 +1163,10 @@
   });
   document.addEventListener('keydown', (e) => {
     if (modal.open || drawer.open) return;
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    if ((e.ctrlKey || e.metaKey) && [',', '3'].includes(e.key)) {
+      e.preventDefault();
+      $('#settings').click();
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
       if (expanded) expand();
       input.focus();
@@ -1194,7 +1279,12 @@
       )
         throw Error('Unknown local data format');
       if (!paused && !controller.signal.aborted) {
-        office = organize(data);
+        const previous = floors.current().id;
+        office = organize(floors.read(data));
+        if (previous !== floors.current().id) {
+          movement.cancel();
+          reset();
+        }
         lastSync = data.now;
         phase = 'live';
       }
@@ -1220,6 +1310,7 @@
       poll();
     }
     connection();
+    floors.render(phase === 'live');
     updateDrawer();
     notify(paused ? 'Dashboard paused · Menu bar stays live' : 'Refreshing local activity');
   };
@@ -1232,7 +1323,7 @@
     const id = pendingAgent;
     pendingAgent = '';
     if (!agent(id)) {
-      notify('This agent has left the recent activity window.');
+      notify(floors.hiddenAgent(id) ? 'This floor is inactive. Enable it under Manage.' : 'This agent has left the recent activity window.');
       return;
     }
     if (expanded) expand();
@@ -1254,11 +1345,13 @@
     }
     if (drawer.open) drawer.close();
     if (modal.open) modal.close();
-    if (expanded) expand();
+    if (expanded && detail !== 'settings') expand();
     if (detail === 'search') {
       input.focus();
       input.select();
-    } else if (['new', 'history', 'scenery', 'about'].includes(detail)) {
+    } else if (detail === 'history') {
+      showHistory();
+    } else if (['new', 'settings', 'about'].includes(detail)) {
       document.getElementById(detail).click();
     }
   });
@@ -1269,6 +1362,7 @@
   buildMap();
   sizeMap();
   connection();
+  floors.render(false);
   poll();
   new ResizeObserver(() => {
     if ($('.viewport').clientWidth !== baseWidth) sizeMap();

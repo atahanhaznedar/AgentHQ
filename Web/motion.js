@@ -26,6 +26,12 @@
     let requested = window.officeMotion !== false, enabled = requested && !preference.matches;
     let paused = true, timer, frame, lastFrame, next = 0, customer, target, choosing = false;
     let showPaths = false;
+    // At most one incoming visit. Keep its identity through refreshes and room changes.
+    let visitor = null;
+    const dismissed = new Map();
+    const asking = e => e && e.el.dataset.visit === 'asking';
+    const canDismiss = () => asking(visitor) && ['failed','followup'].includes(visitor.request?.kind)
+      && !choosing && !target && !boss.step && !customer;
     const busy = () => document.hidden || !!document.querySelector('dialog[open]');
     const actors = () => [boss, ...crew.values()];
     const canWalk = () => enabled && !scene.matches('.split');
@@ -47,6 +53,10 @@
       e.el.classList.toggle('roaming', !e.seated);
     }
     function rest(e) {
+      if (visitor === e) {
+        visitor = null;
+        delete e.el.dataset.visit;
+      }
       e.plan = [];
       e.step = null;
       e.action = '';
@@ -70,6 +80,7 @@
     // colleague can be greeted where they are, never at their empty desk.
     function closestColleague() {
       if (paused || choosing || target || boss.step) return;
+      if (asking(visitor) && P.distance(visitor.pos, boss.pos) < 1.6) return visitor;
       let closest, radius = .85;
       for (const e of crew.values()) {
         if (!e.el.isConnected) continue;
@@ -96,7 +107,7 @@
         if (e) talk.dataset.id = e.id;
         else delete talk.dataset.id;
       }
-      const label = e ? 'Chat with ' + e.name : '';
+      const label = e ? (e.request?.kind === 'question' ? 'Answer ' : 'Chat with ') + e.name : '';
       if (name.textContent !== label) {
         name.textContent = label;
         talk.title = label;
@@ -104,18 +115,22 @@
     }
     function controls() {
       const walking = heldKeys.length > 0 || actors().some(e => e.step?.points);
-      const active = choosing || !!target || !!boss.step || !!customer;
+      const active = choosing || !!target || !!boss.step || !!customer || canDismiss();
       scene.classList.toggle('in-transit', walking);
       scene.classList.toggle('show-paths', showPaths || choosing);
       scene.classList.toggle('select-person', choosing);
       visit.setAttribute('aria-pressed', choosing);
       paths.setAttribute('aria-pressed', showPaths);
       stop.hidden = !active;
-      const routeActor = boss.step ? boss : customer;
+      const label = canDismiss() ? 'Dismiss this notice' : 'Cancel activity';
+      stop.setAttribute('aria-label', label);
+      stop.title = canDismiss() ? label : label + ' (Esc)';
+      const routeActor = boss.step ? boss : visitor || customer;
       showRoute(routeActor);
       const info = paused ? 'Display paused' :
         choosing ? 'Choose a colleague or click a path' :
         target ? 'Visiting ' + target.name :
+        visitor ? visitor.name + (asking(visitor) ? ' needs you' : ' · ' + visitor.action) :
         boss.step ? (boss.action || 'Walking') :
         customer ? customer.name + ' · ' + customer.action :
         showPaths ? 'Click a path or use arrow keys' : '← ↑ ↓ →  Walk · Enter to chat';
@@ -152,6 +167,11 @@
           }
           aim(e);
         } else {
+          if (s.ask) {
+            e.el.dataset.visit = 'asking';
+            e.el.classList.toggle('visitor-left', e.pos[0] < boss.pos[0]);
+            e.el.classList.toggle('bubble-left', e.pos[0] > 15 || (e.pos[0] > 5 && e.pos[0] < boss.pos[0]));
+          }
           if (s.phase) window.CafeBar.setPhase(s.phase);
           e.action = s.label;
           if (s.seat || (s.pose === 'snack' && !e.personal)) {
@@ -237,7 +257,7 @@
       if (heldKeys.length === 1) finishWalking();
       else heldKeys.splice(index, 1);
     }
-    const moving = () => (canWalk() && heldKeys.length > 0) || actors().some(e => e.step);
+    const moving = () => (canWalk() && heldKeys.length > 0) || actors().some(e => e.step && !e.step.ask);
     function tick(now) {
       frame = 0;
       if (paused || busy()) return finishWalking();
@@ -249,13 +269,19 @@
       if (dt && canWalk() && heldKeys.length && !walk(heldKeys.at(-1), 3.65 * dt)) finishWalking();
       for (const e of actors()) {
         const step = e.step;
-        if (!step) continue;
+        if (!step || step.ask) continue;
+        if (e === visitor && e.el.dataset.visit === 'coming' && e.destination !== boss.pos) {
+          e.destination = boss.pos;
+          step.points = P.route(e.pos, P.approach(e.pos, boss.pos));
+          if (!step.points.length) { advance(e); continue; }
+          aim(e);
+        }
         if (!step.points) {
           step.seconds -= elapsed;
           if (step.seconds <= 0) advance(e);
           continue;
         }
-        const held = !e.personal && e !== target && (e.hoverUntil > now ||
+        const held = !e.personal && e !== target && e !== visitor && (e.hoverUntil > now ||
           (e === nearby && e.greetingUntil > now));
         e.el.classList.toggle('hold-step', held);
         if (held) continue;
@@ -270,12 +296,15 @@
           e.pos = e.pos.map((v,i) => v+(p[i]-v)*t);
         }
         display(e);
-        if (e === boss || (e === customer && !boss.step)) showRoute(e);
+        if (e === boss || ((e === visitor || e === customer) && !boss.step)) showRoute(e);
       }
+      followManager();
       finishVisit();
       updateNearby();
-      if (moving()) frame = requestAnimationFrame(tick);
-      else schedule(7000);
+      if (moving()) {
+        if (!frame) frame = requestAnimationFrame(tick);
+      }
+      else if (!invite()) schedule(7000);
     }
     function finishVisit() {
       if (!target || boss.step || target.step || paused || busy()) return;
@@ -295,6 +324,33 @@
       colleague.el.classList.add('met');
       setTimeout(() => colleague.el.classList.remove('met'), 3200);
       chat(colleague.id);
+    }
+    function invite() {
+      if (visitor || target || customer || choosing || boss.step || heldKeys.length ||
+          busy() || paused || !canWalk() || document.activeElement?.id === 'search') return false;
+      const waiting = [...crew.values()].filter(e => e.request && !e.step && e.el.isConnected &&
+        dismissed.get(e.id) !== e.request.key);
+      const next = waiting.find(e => ['question', 'approval'].includes(e.request.kind)) || waiting[0];
+      if (!next) return false;
+      visitor = next;
+      approach(next);
+      return true;
+    }
+    function approach(e) {
+      e.destination = boss.pos;
+      e.el.dataset.visit = 'coming';
+      const stop = P.approach(e.seated ? e.seat.foot : e.pos, boss.pos);
+      // Only a change to the pending request releases this step.
+      start(e, [leg(stop), {pose:'stand', label:'Needs you', ask:true}], 'Coming to you');
+    }
+    function followManager() {
+      if (!asking(visitor) || visitor.destination === boss.pos || !canWalk()) return;
+      const distance = P.distance(visitor.pos, boss.pos);
+      if (distance >= 1.6 || distance < .9) approach(visitor);
+    }
+    function sendBack(e) {
+      e.el.dataset.visit = 'returning';
+      returnHome(e);
     }
     function returnHome(e) {
       releaseBar(e);
@@ -322,6 +378,7 @@
       const e = crew.get(id);
       if (!e) return notify('This colleague is no longer on this floor');
       if (paused) return notify('Resume the display to visit');
+      if (e === visitor) return openChat(e);
       cancel();
       target = e;
       if (e.step && (e.plan.length || e.step.to !== e.seat.foot)) returnHome(e);
@@ -331,6 +388,7 @@
     function serve(kind, id = '') {
       const e = id ? crew.get(id) : boss;
       if (!e) return notify('This colleague has left the floor');
+      if (e === visitor) return notify('Finish this visit before taking a break');
       if (paused) return notify('Resume the display to take a break');
       cancel();
       customer = e;
@@ -352,13 +410,14 @@
       start(e, plan, 'To the café');
     }
     function schedule(delay) {
-      if (timer || frame || !canWalk() || paused || document.hidden || !crew.size) return;
+      if (timer || frame || visitor || !canWalk() || paused || document.hidden || !crew.size) return;
       timer = setTimeout(() => {
         timer = null;
         if (paused || document.hidden || !enabled) return;
-        if (busy() || choosing || target || customer || boss.step || heldKeys.length || document.activeElement?.id === 'search')
+        if (busy() || choosing || target || visitor || customer || boss.step || heldKeys.length || document.activeElement?.id === 'search')
           return schedule(800);
-        const available = [...crew.values()].filter(e => e.status !== 'blocked' && e.status !== 'stale'
+        if (invite()) return;
+        const available = [...crew.values()].filter(e => !e.request && e.status !== 'blocked' && e.status !== 'stale'
           && !(e === nearby && e.greetingUntil > performance.now())
           && !e.el.matches(':hover, :focus-visible, .chosen, .met, [data-talk]'));
         if (!available.length) return schedule(1500);
@@ -379,6 +438,7 @@
     function sync() {
       for (const [id,e] of crew) if (!e.el.isConnected) {
         releaseBar(e);
+        if (visitor === e) visitor = null;
         crew.delete(id);
         if (target === e) {
           cancel();
@@ -387,7 +447,9 @@
       }
       controls();
       if (paused || busy()) return;
+      followManager();
       finishVisit();
+      if (invite()) return;
       if (moving()) {
         clearTimeout(timer);
         timer = null;
@@ -411,11 +473,16 @@
         rest(e);
       }
       e.name = a.name;
+      const request = a.attention;
+      if (!request) dismissed.delete(e.id);
+      if (e === visitor && request?.key !== e.request?.key && e.el.dataset.visit !== 'returning') sendBack(e);
+      e.request = request;
       const changed = e.status !== a.status;
       e.status = a.status;
       if (seat !== e.seat) {
         const old = e.seat;
         e.seat = seat;
+        if (visitor === e && e.el.dataset.visit !== 'returning') return display(e);
         if (e === target) start(boss,[leg(guest(e))],'Visiting');
         if (canWalk() && !paused && (changed || e.step)) {
           if (e.seated) { e.seated = false; e.pos = old.foot; }
@@ -423,7 +490,7 @@
           start(e,[leg(seat.foot)],'Returning');
         } else { releaseBar(e); rest(e); }
       } else if (changed && !e.step) rest(e);
-      else if (changed && (a.status === 'blocked' || a.status === 'stale')) returnHome(e);
+      else if (changed && e !== visitor && (a.status === 'blocked' || a.status === 'stale')) returnHome(e);
       display(e);
       display(boss);
     }
@@ -469,7 +536,11 @@
       choosing = !wasChoosing;
       controls();
     };
-    stop.onclick = cancel;
+    stop.onclick = () => {
+      if (!canDismiss()) return cancel();
+      dismissed.set(visitor.id, visitor.request.key);
+      sendBack(visitor);
+    };
     talk.onclick = greet;
     document.addEventListener('keydown', keyDown);
     document.addEventListener('keyup', keyUp);
@@ -495,7 +566,8 @@
     });
     rest(boss);
     toggle(enabled);
-    return {place, sync, setPaused, serve, visitAgent, cancel, choosing: () => choosing};
+    return {place, sync, setPaused, serve, visitAgent, cancel, choosing: () => choosing,
+      seatOf: id => crew.get(id)?.seat, visiting: id => visitor?.id === id};
   }
   window.OfficeMotion = { create };
 })();

@@ -32,9 +32,22 @@ final class TalkHost: NSObject, NSWindowDelegate, ObservableObject {
         store.isBusyElsewhere = { [weak model] id in
             model?.feed.agents.contains { $0.id == id && ($0.active || $0.state == "stale") } ?? false
         }
+        store.externalQuestion = { [weak model] id in
+            model?.feed.agents.first { $0.id == id && $0.lead && ($0.active || $0.state == "stale") }?.questionID
+        }
+        // A question can arrive while a different client's conversation is already open.
+        model.$feed.map { feed in
+            Dictionary(uniqueKeysWithValues: feed.agents.compactMap { agent in
+                agent.questionID.map { (agent.id, $0) }
+            })
+        }.removeDuplicates().receive(on: RunLoop.main).sink { [weak store] questions in
+            guard let store, store.visible, let chat = store.selected, chat.active == nil,
+                  let key = questions[chat.id], key != chat.forms.first?.item else { return }
+            Task { await store.refresh(chat) }
+        }.store(in: &subscriptions)
         voice.state = { [weak store] in store?.state($0, $1) }
-        store.$unread.combineLatest(store.$waiting).receive(on: RunLoop.main).sink { [weak model] unread, waiting in
-            model?.chatCount = unread.union(waiting).count
+        store.$unread.combineLatest(store.$waiting, store.$asking).receive(on: RunLoop.main).sink { [weak model] unread, waiting, asking in
+            model?.chatCount = unread.union(waiting).union(asking).count
         }.store(in: &subscriptions)
         store.$selected.sink { [weak self] _ in
             self?.voice.cancel()
@@ -49,7 +62,7 @@ final class TalkHost: NSObject, NSWindowDelegate, ObservableObject {
             if down {
                 guard !self.held, !self.voice.busy else { return }
                 self.show(nil)
-                if let chat = self.store.selected, !chat.sending {
+                if let chat = self.store.selected, !chat.sending, chat.forms.isEmpty {
                     self.held = true
                     self.voice.begin(chat)
                 }
@@ -73,6 +86,28 @@ final class TalkHost: NSObject, NSWindowDelegate, ObservableObject {
     }
 
     func show(_ id: String?) {
+        if !store.starting {
+            if let id, let agent = model.feed.agents.first(where: { $0.id == id }) { choose(agent) }
+            else if let chat = store.selected { store.select(chat) }
+        }
+        presentWindow()
+    }
+
+    func showSaved(id: String, name: String, title: String, lead: String?) -> Bool {
+        guard !store.starting, !voice.busy, window?.attachedSheet == nil else { return false }
+        store.open(id: id, name: name, title: title, lead: lead)
+        presentWindow()
+        return true
+    }
+
+    func chooseNewChat() -> Bool {
+        guard !store.starting, !voice.busy, window?.attachedSheet == nil else { return false }
+        presentWindow()
+        startChat()
+        return true
+    }
+
+    private func presentWindow() {
         if window == nil {
             let frame = NSRect(x: 0, y: 0, width: 422, height: 565)
             let panel = NSWindow(contentRect: frame, styleMask: [.titled, .closable, .resizable, .miniaturizable],
@@ -93,14 +128,19 @@ final class TalkHost: NSObject, NSWindowDelegate, ObservableObject {
             window = panel
         }
         store.visible = true
-        if let id, let agent = model.feed.agents.first(where: { $0.id == id }) { choose(agent) }
-        else if let chat = store.selected { store.select(chat) }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
 
+    func startProject(id: String, name: String, directory: URL, onCreated: @escaping (String) -> Void) -> Bool {
+        guard !voice.busy, window?.attachedSheet == nil,
+              store.startProject(id: id, name: name, directory: directory, onCreated: onCreated) else { return false }
+        presentWindow()
+        return true
+    }
+
     func startChat() {
-        guard let window else { return }
+        guard !store.starting, let window, window.attachedSheet == nil else { return }
         let picker = NSOpenPanel()
         picker.canChooseFiles = false
         picker.canChooseDirectories = true

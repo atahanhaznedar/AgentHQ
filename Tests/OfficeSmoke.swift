@@ -44,6 +44,15 @@ enum OfficeSmoke {
                 UserDefaults.standard.removeObject(forKey: "OfficeStill")
             }
             let offline = env["TEST_OFFLINE"] == "1"
+            let testingFloors = env["TEST_FLOORS"] == "1"
+            let savedPreferences = UserDefaults.standard.data(forKey: "OfficeFloorPreferences")
+            if testingFloors {
+                guard Bundle.main.bundleIdentifier == "local.agenthq.smoketest",
+                      let home = env["CODEX_HOME"],
+                      FileManager.default.fileExists(atPath: home + "/.agenthq-menu-fixture")
+                else { print("FAIL. Project tests require an isolated fixture"); exit(1) }
+                UserDefaults.standard.removeObject(forKey: "OfficeFloorPreferences")
+            }
             func pause(_ ms: UInt64) async throws {
                 try await Task.sleep(nanoseconds: ms * 1_000_000)
             }
@@ -83,11 +92,12 @@ enum OfficeSmoke {
                 try await pause(150)
                 guard menu.model.detail?.id == selected, current().1 == nil else { exit(1) }
             }
-            let testingScenes = !offline && (env["TEST_THEME"] == "1" || env["TEST_PREVIEW"] != nil)
+            let testingScenes = !offline && (testingFloors || env["TEST_THEME"] == "1" || env["TEST_PREVIEW"] != nil)
             let savedScene = UserDefaults.standard.string(forKey: "OfficeScene")
             if testingScenes { UserDefaults.standard.removeObject(forKey: "OfficeScene") }
             func restoreScene() {
                 if testingScenes { UserDefaults.standard.set(savedScene, forKey: "OfficeScene") }
+                if testingFloors { UserDefaults.standard.set(savedPreferences, forKey: "OfficeFloorPreferences") }
             }
             menu.model.showDashboard?(selected)
             guard let office = current().0, let window = current().1 else { restoreScene(); exit(1) }
@@ -99,11 +109,27 @@ enum OfficeSmoke {
                 window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
                 window.level = .floating
                 window.orderFrontRegardless()
+                // Allow the menu-to-window transition to finish before checking motion.
+                for _ in 0..<40 {
+                    if window.occlusionState.contains(.visible) { break }
+                    try await pause(150)
+                }
             }
             func check(_ expression: String, _ description: String) async throws {
                 let value = try await office.view.evaluateJavaScript(expression)
                 guard value as? Bool == true else { throw Failure(message: description) }
                 print("Verified", description)
+            }
+            @MainActor func checkCommand(_ command: LocalOffice.Command, _ condition: String, _ description: String) async throws {
+                office.send(command)
+                for _ in 0..<25 {
+                    if try await office.view.evaluateJavaScript(condition) as? Bool == true {
+                        print("Verified", description)
+                        return
+                    }
+                    try await pause(80)
+                }
+                throw Failure(message: description)
             }
             func click(_ id: String) async throws {
                 _ = try await office.view.evaluateJavaScript("document.getElementById('\(id)').click(); true")
@@ -118,13 +144,13 @@ enum OfficeSmoke {
                     const titles = {office: 'Codex Office', nordic: 'Nordic Office', orbit: 'Orbit Station', garden: 'Kyoto Garden'};
                     return !document.querySelector('#modal').open &&
                         document.documentElement.dataset.scene === '\(scene)' &&
-                        document.querySelector('#scene-name').textContent.trim() === titles['\(scene)'] &&
+                        document.querySelector('.floor').getAttribute('aria-label') === titles['\(scene)'] &&
                         loaded('.room.day-room', '\(scene).webp') && loaded('.room.night-room', '\(scene)-night.webp');
                 })()
                 """
             }
             func openScenes() async throws {
-                try await click("scenery")
+                try await click("settings")
                 _ = try await office.view.callAsyncJavaScript("""
                     await Promise.all([...document.querySelectorAll('#modal .scene-choice img')].map(img => img.decode()));
                     return true;
@@ -281,6 +307,14 @@ enum OfficeSmoke {
                         try await chooseLighting("auto")
                     }
                     if env["TEST_MOTION"] == "1" { try await MotionSmoke.run(office: office) }
+                    if testingFloors {
+                        try await check("!document.querySelector('#scenery, .room-swatch')", "no main office picker")
+                        try await checkCommand(.settings, "document.querySelector('#modal').open && document.querySelector('#office-design')?.textContent === 'Office design'", "office settings command")
+                        try await selectScene("nordic")
+                        try await openScenes()
+                        try await selectScene("office")
+                        try await verifyProjectFloors(office: office)
+                    }
                     if let visitID, let loungeID {
                         try await verifyVisits(office: office, agentID: visitID, loungeID: loungeID)
                     }
@@ -352,18 +386,12 @@ enum OfficeSmoke {
                     try await check("window.initialStamp !== document.querySelector('#sync').innerText", "automatic refresh")
                     try await click("live")
                     try await waitFor("Paused")
-                    office.send(.new)
-                    try await pause(200)
-                    try await check("document.querySelector('#modal').open && document.querySelectorAll('.roster').length === Number(document.querySelector('.stat b').textContent)", "all agents menu")
+                    try await checkCommand(.new, "document.querySelector('#modal').open && document.querySelectorAll('.roster').length === Number(document.querySelector('.stat b').textContent)", "all agents menu")
                     if try await office.view.evaluateJavaScript("!!document.querySelector('.roster')") as? Bool == true {
                         try await check("document.querySelector('.roster').click(); document.querySelector('#drawer').open && !!document.querySelector('#elapsed')", "agent inspector")
                     }
-                    office.send(.history)
-                    try await pause(200)
-                    try await check("!!document.querySelector('#modal[open] #all-events')", "activity menu")
-                    office.send(.search)
-                    try await pause(200)
-                    try await check("document.activeElement?.id === 'search'", "search shortcut")
+                    try await checkCommand(.history, "!!document.querySelector('#modal[open] #all-events')", "activity menu")
+                    try await checkCommand(.search, "document.activeElement?.id === 'search'", "search shortcut")
                     try await click("live")
                     try await waitFor("Live")
                     window.setContentSize(NSSize(width: 780, height: 610))
@@ -395,6 +423,14 @@ enum OfficeSmoke {
                 guard let reopened = current().0, current().1?.isVisible == true, reopened !== office,
                       try await reopened.view.evaluateJavaScript("document.getElementById('live').dataset.mode") as? String == (offline ? "Offline" : "Live")
                 else { throw Failure(message: "Dashboard reopen") }
+                if testingFloors {
+                    let restored = try await reopened.view.evaluateJavaScript("""
+                        document.querySelector('#floor-name').textContent === 'Fieldwork Studio' &&
+                        !document.querySelector('#floor-list [data-floor="archive"]')
+                        """)
+                    guard restored as? Bool == true else { throw Failure(message: "Saved floor preferences") }
+                    print("Verified project selection and inactive floors after reopen.")
+                }
                 if env["TEST_THEME"] == "1" {
                     guard try await reopened.view.evaluateJavaScript("document.documentElement.dataset.theme === 'day' && document.getElementById('lighting').value === 'auto'") as? Bool == true else {
                         throw Failure(message: "Automatic lighting after reopen")
@@ -422,6 +458,69 @@ enum OfficeSmoke {
                 exit(1)
             }
         }
+    }
+
+    // Exercise the WKWebView bridge and the actual project indexes, intercepting
+    // every handoff before the native chat client can create or read a thread.
+    private static func verifyProjectFloors(office: LocalOffice) async throws {
+        var starts = [(String, URL)](), saved = [String](), picks = 0
+        let project = office.onStartProject, chat = office.onSavedChat, newChat = office.onNewChat
+        defer { office.onStartProject = project; office.onSavedChat = chat; office.onNewChat = newChat }
+        office.onStartProject = { id, _, folder in starts.append((id, folder)); return true }
+        office.onSavedChat = { _, _, title, _ in saved.append(title); return true }
+        office.onNewChat = { picks += 1; return true }
+        let result = try await office.view.callAsyncJavaScript(#"""
+        const one = selector => document.querySelector(selector);
+        const click = selector => one(selector).click();
+        const post = message => window.webkit.messageHandlers.office.postMessage(message);
+        async function waitFor(test) {
+            for(let i=0; i<100 && !test(); i++) await new Promise(resolve => setTimeout(resolve, 40));
+            if (!test()) throw Error('project control timed out');
+        }
+        const select = id => click('#floor-list [data-floor="' + id + '"]');
+        select('');
+        if (document.querySelectorAll('.agent').length !== 1) return 'Others';
+        click('#start-work');
+        await waitFor(() => !one('#start-work').disabled);
+        select('archive');
+        if (one('.agent')) return 'nonempty archive';
+        click('#start-work');
+        await waitFor(() => !one('#start-work').disabled);
+        select('studio');
+        if (document.querySelectorAll('.agent').length !== 2) return 'wrong studio occupants';
+        click('#start-work');
+        click('[data-root-index="1"]');
+        await waitFor(() => !one('#start-work').disabled);
+        click('#floor-roster');
+        await waitFor(() => one('#saved-agents [data-resume]'));
+        const search = one('#floor-search');
+        search.value = 'Prior session';
+        search.dispatchEvent(new Event('input'));
+        const prior = one('#saved-agents [data-resume]');
+        if (!prior || document.querySelectorAll('[data-resume]').length !== 1) return 'saved agent search';
+        prior.click();
+        await waitFor(() => !one('#modal').open);
+        click('#manage-floors');
+        click('[data-project-id="archive"]');
+        click('#save-floors');
+        await waitFor(() => !one('#modal').open);
+        const catalog = (await post('snapshot')).floors;
+        const rev = id => catalog.find(f => f.id === id).revision;
+        const invalid = ['start:studio:42:' + rev('studio'), 'start:studio:/tmp:' + rev('studio'),
+                         'start:archive:0:' + rev('archive'), 'start:studio:1:stale', 'start:studio:1',
+                         'resume::' + prior.dataset.resume, 'roster:archive',
+                         'floors:{"inactive":[],"selected":"bogus"}'];
+        for (const command of invalid) {
+            try { await post(command); return 'accepted invalid bridge message'; } catch {}
+        }
+        return 'pass';
+        """#, arguments: [:], contentWorld: .page)
+        let home = URL(fileURLWithPath: ProcessInfo.processInfo.environment["CODEX_HOME"]!)
+        guard result as? String == "pass", picks == 1, saved == ["Prior session"],
+              starts.map({ $0.0 }) == ["archive", "studio"],
+              starts.map({ $0.1.resolvingSymlinksInPath().path }) == [home,home.deletingLastPathComponent()].map({ $0.resolvingSymlinksInPath().path })
+        else { throw Failure(message: "Project floor handoffs: \(result as? String ?? "failed")") }
+        print("Verified project floors, older chats, folder selection and invalid command rejection.")
     }
 
     // Exercise the real WebKit message handler, intercepting the handoff before any chat opens.

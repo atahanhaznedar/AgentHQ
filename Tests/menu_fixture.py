@@ -50,7 +50,7 @@ def check_destination(path):
     return home
 
 
-def populate(state, history, mode):
+def populate(state, history, mode, home):
     if mode == "offline":
         for db in (state, history):
             db.execute("CREATE TABLE unavailable (id INTEGER)")
@@ -92,6 +92,16 @@ def populate(state, history, mode):
     agent(1, "Polish the onboarding flow", duration=652,
           note="I’m checking keyboard navigation through the welcome screens.")
     agent(2, "Form validation", parent=1, name="Ada", duration=95, action="commandExecution")
+    if mode == "floors":
+        state.execute("CREATE TABLE project_roots(project_id TEXT, position INTEGER, path TEXT)")
+        state.execute("INSERT INTO projects VALUES ('archive', 'Archive')")
+        state.executemany("INSERT INTO project_roots VALUES (?, ?, ?)", [
+            ("studio", 0, str(home)), ("studio", 1, str(home.parent)),
+            ("archive", 0, str(home)),
+        ])
+        agent(200, "Prior session", age=3600, status="completed")
+        state.execute("UPDATE threads SET project_id=NULL WHERE id=?", (uid(100),))
+        return
     if mode == "small":
         return
 
@@ -114,7 +124,7 @@ def populate(state, history, mode):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
-    parser.add_argument("mode", choices=("busy", "empty", "small", "offline"))
+    parser.add_argument("mode", choices=("busy", "empty", "small", "offline", "floors"))
     args = parser.parse_args()
     home = check_destination(args.directory)
     # Replace completed files so a running viewer never sees a half-built table.
@@ -122,7 +132,7 @@ def main():
         stage = Path(scratch)
         with closing(sqlite3.connect(stage / STATE_FILE)) as state, \
                 closing(sqlite3.connect(stage / HISTORY_FILE)) as history, state, history:
-            populate(state, history, args.mode)
+            populate(state, history, args.mode, home)
         (stage / MARKER).write_text(manifest(stage))
         for filename in (STATE_FILE, HISTORY_FILE, MARKER):
             (stage / filename).replace(home / filename)

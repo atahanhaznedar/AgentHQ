@@ -33,6 +33,57 @@
 .person[data-pose=sip] { --row: 71.428571%; --period: 2.6s; }
 .person[data-pose=reach] { --row: 85.714286%; --period: 1.5s; }
 .person[data-pose=snack], .meal-preview { --row: 100%; --period: 2.6s; }
+.floor-question, .scene .warning.question-mark { background: #98500b; color: white; }
+.floor-question { display: grid; place-items: center; border-radius: 50%; width: 18px; height: 18px; font-size: 13px; font-weight: 800; }
+.visit-question { display: none; }
+.scene .person.agent[data-visit=asking] { z-index: 9; }
+.agent[data-visit=asking] :is(.tag, .warning, .chat-bubble) { visibility: hidden; }
+.agent[data-visit=asking] .visit-question, .attention-detail {
+  display: block;
+  background: #fff5dc;
+  color: #693604;
+  padding: .7em .9em;
+  border: 1px solid #e8b869;
+  border-radius: 12px;
+  font-weight: 530;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.visit-question b, .attention-detail b { display: block; font-weight: 800; }
+.attention-detail { font-size: 14px; margin-top: 12px; }
+.agent[data-visit=asking] .visit-question {
+  position: absolute;
+  bottom: 96%;
+  left: 23%;
+  width: max-content;
+  max-width: 24cqw;
+  display: -webkit-box;
+  -webkit-line-clamp: 5;
+  -webkit-box-orient: vertical;
+  font-size: clamp(12px, 1.34cqw, 17px);
+  box-shadow: 0 4px 14px #30170433;
+  pointer-events: none;
+}
+.agent[data-visit=asking].bubble-left .visit-question { left: auto; right: 23%; }
+.agent[data-visit=asking] .visit-question::after {
+  content: '';
+  position: absolute;
+  left: 16px;
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  background: inherit;
+  border-right: inherit;
+  border-bottom: inherit;
+  transform: rotate(45deg);
+}
+.agent[data-visit=asking].bubble-left .visit-question::after { left: auto; right: 16px; }
+.agent[data-visit=asking].visitor-left .figure { transform: scaleX(-1); }
+:root[data-theme=night] :is(.attention-detail,.agent[data-visit=asking] .visit-question) {
+  background: #352614; color: #ffe4ae; border-color: #9e6d32;
+}
 .scene .person.roaming { width: 8.6%; translate: -50% -94%; z-index: 4; }
 .person.roaming:before {
   content: '';

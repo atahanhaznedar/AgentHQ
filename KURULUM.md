@@ -11,6 +11,16 @@
 
 AgentHQ, Codex’i kurmaz veya senin adına oturum açmaz. Aynı macOS kullanıcı hesabındaki uyumlu Codex kayıtlarını salt okunur olarak kontrol eder. Ayrı API anahtarı gerekmez. Bir başkasının Codex klasörünü veya hesap dosyalarını kopyalama.
 
+## 1.8 sürümünde proje katları
+
+Codex’teki her yerel proje için ayrı bir kat var. **Project floors** listesinden veya ofisin üstündeki kat adına tıklayarak kat değiştir. Herhangi bir projeye bağlı olmayan ya da hangi projeye ait olduğu belirlenemeyen konuşmalar en üstteki **Others** katında görünür.
+
+- **Manage** ile panoda, aramada ve sayaçlarda hangi projelerin görüneceğini seç. **Save changes** seçimini Mac’inde saklar. Gizlediğin projeler Codex’te çalışmaya devam eder ve menü çubuğundaki sayıya dahildir.
+- **Start work** seçtiğin proje klasöründe boş bir Codex sohbeti açar. Birden fazla klasör varsa birini seç. Mesajı sen gönderirsin. Codex etkinliği kaydettiğinde ajan katta görünür. **No folder** yazıyorsa Codex’te proje klasörünü kontrol et. **Others** katında **New chat** ile çalışma klasörünü kendin seçebilirsin.
+- **Agents** ile o kattaki arşivlenmemiş eski sohbetleri ve alt ajanları da bulabilirsin. Ofiste son etkinlikler görünür. Kalabalık ekipler birden çok odaya ayrılır. Yeşil noktanın yanındaki 4/8, son sekiz ajandan dördünün çalıştığını gösterir.
+
+AgentHQ yeni sohbeti proje klasöründe başlatır ve kat bilgisini bu Mac’te tutar. Codex’in proje ayarlarını değiştirmediği için sohbet, Codex’in kendi kenar çubuğunda farklı bir yerde görünebilir.
+
 ## Ofiste dolaşma ve ajanları ziyaret etme
 
 Altın yıldızlı yönetici sensin. Ajan sayısına dahil edilmezsin. Ofisin altından **You** seçeneğini aç ve karakterini seç. Tercihin bu Mac’te kaydedilir.
@@ -25,6 +35,12 @@ Fareyle de dolaşabilirsin.
 3. Kahve makinesine veya **Café** düğmesine tıkla. Kendini ya da bir ajanı seç. **Espresso** ile çekirdekler öğütülür, kahve demlenir ve süt köpürtülür. **Granola** ile kahvaltı molası başlar. Bu animasyonlar gerçek Codex görevlerini durdurmaz.
 
 ![AgentHQ’da kahve molası](Docs/barista.png)
+
+## Ajanlar sana geldiğinde
+
+Bir ajan soru sorduğunda, izin istediğinde veya görevi başarısız olduğunda yanına gelir. Yanıtını beklerken yürürsen seni takip eder. **Enter** ile sohbeti açmak veya taslak yazmak ajanı masasına göndermez. AgentHQ Chat’te her soru için bir seçenek işaretle veya kendi yanıtını yaz. **Send answer** yanıtını AgentHQ’da başlattığın göreve hemen iletir. Görevi başka bir uygulama yürütüyorsa **Queue answer** yanıtı aynı sohbetin sonraki turuna ekler. Bu işlem, mevcut turda bekleyen bir onayı veya zorunlu soruyu çözmez. Böyle bir isteği görevi başlattığın uygulamada yanıtla. Yanıtın kaydedilince ajan masasına döner ve Codex’teki çalışma durumunu gösterir. Başarısız görev bildirimlerini veya isteğe bağlı takip sorularını **×** ile kapatabilirsin. AgentHQ senin yerine mesaj göndermez veya izin vermez.
+
+Diğer katlardaki sorular **?** ile işaretlenir. Hareket kapalıysa ayrıntılar için ajana tıkla. Soru işaretiyle biten bir son mesaj da ziyareti tetikleyebilir. Pano açıkken uygulama, etkin ana oturumun yerel kaydının son 1 MiB’ında soru ve yanıtları denetler. Daha eski veya kaydedilmemiş sorular gözden kaçabilir.
 
 ## Ajanla konuşma
 
@@ -46,7 +62,7 @@ Yalnızca bulutta bulunan görevler veya farklı bir yerel kayıt biçimi kullan
 
 ## Çalışma ortamını değiştirme
 
-Sol üstteki ortam adına tıkla veya **⌘3** tuşlarına bas. **Codex Office**, **Nordic Office**, **Kyoto Garden** ve **Orbit Station** arasından bir önizleme seç. Tercihin bu Mac’te kaydedilir. Ajanlar, filtreler ve yakınlaştırma aynı kalır. Güneş veya ay menüsünden otomatik ışığı seçersen tüm ortamlar yerel saatle 07.00’de gündüze, 19.00’da geceye geçer.
+Dişli simgesinden veya **⌘,** kısayoluyla **Settings → Office design** bölümünü aç. Menü çubuğundaki dişli simgesinden de **Office Settings** seçeneğine ulaşabilirsin. **Codex Office**, **Nordic Office**, **Kyoto Garden** ve **Orbit Station** arasından bir önizleme seç. Tercihin bu Mac’te kaydedilir. Ajanlar, filtreler ve yakınlaştırma aynı kalır. Güneş veya ay menüsünden otomatik ışığı seçersen tüm ortamlar yerel saatle 07.00’de gündüze, 19.00’da geceye geçer.
 
 ![AgentHQ ortam seçimi](Docs/workspaces.png)
 

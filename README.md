@@ -4,7 +4,7 @@ See your local Codex agents at work. A menu bar robot shows the active count. Op
 
 **[Download for Apple silicon](https://github.com/atahanhaznedar/AgentHQ/releases/latest/download/AgentHQ-Mac-arm64.zip)** · [Releases and checksums](https://github.com/atahanhaznedar/AgentHQ/releases/latest) · [Türkçe kurulum](KURULUM.md)
 
-![AgentHQ’s night office with sample agents at desks, in a meeting and walking through the office](Docs/office.png)
+![AgentHQ’s night office with Studio North selected, four active agents and the project floors sidebar](Docs/project-floors.png)
 
 *The screenshot uses synthetic tasks. The installed app displays activity recorded on your Mac.*
 
@@ -23,6 +23,16 @@ AgentHQ independently monitors local Codex activity in read-only mode. Opening C
 
 The connection is scoped to the local data directory. Users sharing a macOS login can see activity in that directory. Cloud-only tasks and clients using different storage formats may be absent. No Terminal or local server is required to run the packaged app.
 
+## Project floors in 1.8
+
+Each local Codex project has a floor, even before anyone starts work. Choose a project in **Project floors** or click the floor name above the office. **Others** stays at the top for unassigned work and for conversations that could belong to more than one project.
+
+- **Manage** chooses which projects appear in the dashboard, search and totals. Save the changes to remember them on this Mac. Hidden projects keep running in Codex and still count in the menu bar.
+- **Start work** opens an empty Codex chat in the selected project folder. Choose a folder if the project has several. Review your prompt and send it when ready. The agent appears once Codex records activity. **No folder** means there is no accessible local folder for that project. On **Others**, **New chat** opens the normal folder picker.
+- **Agents** searches saved, unarchived chats on the current floor, including older sessions. The map shows recent activity and splits large teams into rooms. A green dot with 4/8 means four of eight recent agents are active. **Threads** and **Activity** follow the floor.
+
+AgentHQ uses the working directory to start a Codex session and remembers its floor on this Mac. It leaves Codex’s project settings untouched, so the chat may be grouped differently in the Codex desktop sidebar.
+
 ## Walk around the office
 
 The manager with the gold star is you. Click **You** under the floor to choose your character. AgentHQ saves your selection on this Mac and excludes you from the agent count.
@@ -37,6 +47,16 @@ You can also use the mouse.
 3. Click the espresso machine or **Café**. Choose yourself or a colleague and select **Espresso** or **Granola**. The grinder, espresso pour, milk steam and breakfast are visual effects. Codex tasks continue during breaks.
 
 ![The office manager using the espresso machine in AgentHQ](Docs/barista.png)
+
+## When someone needs you
+
+On the visible floor, agents take turns walking over to your character. They stay beside you and follow you while a question is pending. Press **Enter** or use **Chat with…** to open the conversation. Opening chat or typing a draft keeps the agent waiting. Choose **Answer question** in the inspector or press **Enter** beside a visitor. In AgentHQ Chat, select an option or type your own answer for each question. Review permission prompts separately. Once the request clears, the agent walks back to their desk and shows the actual Codex work state. Use **×** to dismiss a failed task or optional follow-up. A visit never sends a message, grants permission or retries a failed task.
+
+- **Send answer** replies to the exact pending request or live turn started by AgentHQ. For immediate answers, use **Start work** on your project floor.
+- **Queue answer** sends a follow-up to the same Codex thread when another client owns the live turn. Codex processes it after that turn finishes. A queued answer cannot unblock a paused request or authorize an action in another app. Requests that require the owning client still need to be handled there.
+- Choosing an option never sends it. Existing chat drafts remain separate. The agent heads back after Codex accepts the answer or confirms it was queued. The displayed work state comes from Codex.
+
+Look for **?** on other floors or select a marked agent to review details. The markers also work with motion disabled. Failed turns trigger visits. A failed tool call alone does not. A final message ending in a question mark may prompt a follow-up visit even when the turn is complete.
 
 ## Talk to an agent
 
@@ -66,7 +86,7 @@ The release check contacts the public GitHub API using an anonymous request. Git
 
 ## Workspaces, lighting and movement
 
-Click the workspace name at the top left of the floor or press **⌘3** to choose a scene. **Codex Office** has maple desks and a coffee corner. **Nordic Office** looks out on snow-covered peaks and the northern lights. **Kyoto Garden** brings the team outdoors among flowering trees. **Orbit Station** overlooks Earth. Your selection is saved on this Mac. Changing scenes keeps the same agents, filters, zoom level and activity.
+Open **Settings → Office design** using the gear or **⌘,**. The menu bar gear also has **Office Settings**. **Codex Office** has maple desks and a coffee corner. **Nordic Office** looks out on snow-covered peaks and the northern lights. **Kyoto Garden** brings the team outdoors among flowering trees. **Orbit Station** overlooks Earth. Your selection is saved on this Mac. Changing scenes keeps the same agents, filters, zoom level and activity.
 
 ![The four workspace previews in AgentHQ](Docs/workspaces.png)
 
@@ -78,7 +98,7 @@ The small badges show the latest recorded action, such as a file edit, search, u
 
 ## Reading the number
 
-Working and Team agents count toward the total. Team means multiple turns are active in a thread. Finished, interrupted and failed turns are excluded. Open turns without an update for five minutes are marked Quiet and excluded. Sessions leave the office after 15 minutes without activity. A delayed thread index can hide newer activity outside this window.
+Working and Team agents count toward the total. Team means multiple turns are active in a thread. Finished, interrupted and failed turns are excluded. Open turns without an update for five minutes are marked Quiet and excluded. Sessions usually leave the office after 15 minutes without activity. While open, the dashboard keeps observed questions and permission requests visible through longer waits. A delayed thread index can hide newer activity outside this window.
 
 A **0** means there are no active agents in the available records. A **–** means AgentHQ can’t read the data. It retries automatically. A **…** means the first read is pending. The app checks every two seconds while your Mac is awake. Local recording and macOS scheduling can introduce delays.
 
@@ -90,7 +110,7 @@ A **0** means there are no active agents in the available records. A **–** mea
 | ⌘K | Search agents and tasks |
 | ⌘1 | Show all agents |
 | ⌘2 | Show the activity feed |
-| ⌘3 | Choose a workspace |
+| ⌘, | Open Settings for office design and lighting |
 | ⌘R | Request a fresh snapshot while live |
 | Esc | Close a panel, cancel an activity or exit expanded view |
 | ⌘W | Close the dashboard and continue monitoring |
@@ -103,10 +123,12 @@ A **0** means there are no active agents in the available records. A **–** mea
 - `Source/App.swift` owns the native menu item and creates the dashboard only on request. `Source/MenuBar.swift` and `Source/ActivityPanel.swift` implement the menu and its SwiftUI popover.
 - `Source/OfficeLighting.swift` schedules a single timer at the next local switch. The menu and WebKit dashboard share this state. Manual modes cancel the timer.
 - `Source/ActivityMonitor.swift` coordinates a single snapshot reader, refreshing after wake and clearing stale menu counts on failure. Pausing the dashboard leaves the menu live.
-- `Source/CodexFeed.swift` reads `state_5.sqlite` and `thread_history_1.sqlite` in read-only mode under `~/.codex` or the process’s `CODEX_HOME` directory. This internal Codex format can change. Sessions unavailable on this Mac are outside its scope.
+- `Source/CodexFeed.swift` reads `state_5.sqlite`, `thread_history_1.sqlite` and three project membership settings from `.codex-global-state.sqlite` in read-only mode under `~/.codex` or the process’s `CODEX_HOME` directory. This internal Codex format can change. Sessions unavailable on this Mac are outside its scope.
+- While the dashboard is open, `Source/CodexFeed.swift` checks up to the last 1 MiB of each active lead’s local session file for structured questions and matching replies in the current turn. Older or unrecorded prompts can be missed. Only the first filtered question title (up to 115 characters) is previewed. It can contain sensitive project details. Final replies are checked for a question mark in SQLite without extracting the message body. The menu-only monitor skips this check.
+- `Web/floors.js` groups leads and delegates by project and requests older chats on demand. The feed checks the thread’s project ID, local chat binding and desktop assignments before falling back to the deepest unambiguous folder match. The Mac stores selected and hidden project IDs and the thread IDs mapped to projects in local preferences. A launch request carries a project ID, folder position and revision. Native code rechecks the folder against Codex before opening chat.
 - `Source/OfficeView.swift` loads the bundled office in nonpersistent WebKit. It receives the shared data through a local message handler. AgentHQ opens no network port. No credentials, full prompts, private reasoning, raw commands or tool outputs are included in the projection. Thread names and progress updates can still be sensitive when screen sharing.
 - `Web/paths.js` defines the floor graph and routes from intermediate positions. `Web/motion.js` coordinates visits, seats and the café. The native bridge validates a visited session against the latest snapshot before opening chat. The manager appears only on the local dashboard.
-- `Source/CodexClient.swift` owns the local JSON-RPC transport. `Source/TalkStore.swift` owns session history, turn IDs, delivery and approval handling. `Source/TalkHost.swift`, `Source/TalkView.swift` and `Source/TalkVoice.swift` implement the chat panel, voice controls and global shortcut. Web content can only open chat for a recent session. It cannot send a prompt or approve actions.
+- `Source/CodexClient.swift` owns the local JSON-RPC transport. `Source/TalkStore.swift` owns session history, turn IDs, delivery and approval handling. `Source/TalkHost.swift`, `Source/TalkView.swift` and `Source/TalkVoice.swift` implement the chat panel, voice controls and global shortcut. The web view can request a new chat or open a verified local session. It cannot supply an arbitrary working path, send a prompt or approve actions.
 
 ## Build from source
 
@@ -133,6 +155,8 @@ xcrun swiftc -swift-version 5 -parse-as-library Source/OfficeLighting.swift Test
 xcrun swiftc -swift-version 5 -parse-as-library Source/ActivityMonitor.swift Source/CodexFeed.swift Tests/MonitorSmoke.swift -lsqlite3 -o "$dir/check"
 "$dir/check"
 ./build.sh "$dir" --smoke-test
+python3 -B Tests/menu_fixture.py "$dir/fixture" floors
+CODEX_HOME="$dir/fixture" EXPECT_ACTIVE=2 TEST_FLOORS=1 "$dir/AgentHQ.app/Contents/MacOS/AgentHQ"
 python3 -B Tests/menu_fixture.py "$dir/fixture" busy
 CODEX_HOME="$dir/fixture" EXPECT_ACTIVE=12 "$dir/AgentHQ.app/Contents/MacOS/AgentHQ"
 python3 -B Tests/menu_fixture.py "$dir/fixture" small
@@ -143,6 +167,8 @@ The smoke test checks the menu-only launch, dashboard actions, background update
 
 WebKit suspends animation in a fully covered window. Keep the synthetic test window visible during motion, lighting and visit checks. Set `TEST_KEEP_VISIBLE=1` to float that window above others during the run. With Playwright Core and Chromium installed as above, `CHROMIUM=/path/to/chrome-headless-shell node Tests/floor.cjs` runs an additional headless walkthrough using a simulated clock. It checks arrow keys, focus changes, nearby chat, all eight seats on a populated floor, monitor orientation, cancellation, café service and a session leaving mid-visit. Both tests intercept chat requests before they reach Codex.
 
+Run `CHROMIUM=/path/to/chrome-headless-shell node Tests/visitors.cjs` for the incoming visit queue, moving manager, approvals, cancellation and reduced motion. Run `CHROMIUM=/path/to/chrome-headless-shell node Tests/project-floors.cjs` to check project switching, hidden floors, older chats, multi-folder launches and live activity in a newly opened project. The native `TEST_FLOORS` checks exercise SQLite, WebKit and saved preferences, intercepting new and resumed chats before a real Codex connection.
+
 The installer test requires a logged-in Apple silicon Mac. It serves synthetic releases on loopback and updates a temporary application with a disposable signing key. It checks refusal of altered feeds, altered ZIPs, mismatched versions and mismatched bundle identifiers, then simulates a failed download, retry, installation and relaunch.
 
 ## Publishing an update
@@ -152,6 +178,8 @@ The installer test requires a logged-in Apple silicon Mac. It serves synthetic r
 3. Create a GitHub release for the tested commit, using a tag such as `v1.5` that matches the version. Attach **all three** files from `dist` before making it the latest stable release. They are `AgentHQ-Mac-arm64.zip`, `appcast.xml` and `SHA256SUMS.txt`. Do not modify the XML or repackage the ZIP after signing.
 
 ## Chat test commands
+
+Run `python3 -B Tests/test_questions.py` with the installed Codex CLI. It uses isolated temporary profiles and a loopback test provider to verify same-turn replies, duplicate protection and queue delivery to a separate client.
 
 Run the following offline checks from the source directory. The optional preview build uses its own bundle ID and disables release updates so it can run alongside AgentHQ.
 

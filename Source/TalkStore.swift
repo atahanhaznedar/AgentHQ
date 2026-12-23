@@ -1,6 +1,88 @@
 import Foundation
 import Combine
 
+// Keep form values in the native window, separate from ordinary chat drafts.
+// The dashboard receives only the short display cue.
+@MainActor
+final class AnswerForm: ObservableObject, Identifiable {
+    struct Field: Identifiable, Equatable {
+        let id, title: String
+        let choices: [String]
+        let hints: [String]
+        let secret, custom: Bool
+    }
+    enum Route { case request, live, queue }
+    let id = UUID()
+    let turn, item: String
+    let fields: [Field]
+    let route: Route
+    let requestID: String?
+    let respond: ((Packet) throws -> Void)?
+    @Published var answers = [String: String]()
+    @Published var sending = false
+    @Published var error: String?
+
+    init?(turn: String, item: String, questions: [Packet], route: Route, requestID: String? = nil,
+          respond: ((Packet) throws -> Void)? = nil) {
+        guard !item.isEmpty, !turn.isEmpty, (1...20).contains(questions.count) else { return nil }
+        self.turn = turn
+        self.item = item
+        self.route = route
+        self.requestID = requestID
+        self.respond = respond
+        var parsed = [Field]()
+        for (index, q) in questions.enumerated() {
+            let rpc = route == .request
+            guard let title = q[rpc ? "question" : "title"] as? String, !title.isEmpty else { return nil }
+            let key: String
+            if rpc {
+                guard let field = q["id"] as? String, !field.isEmpty else { return nil }
+                key = field
+            } else {
+                guard let json = try? JSONSerialization.data(withJSONObject: ["request_user_input_async",item,index] as [Any]) else { return nil }
+                key = String(decoding: json, as: UTF8.self)
+            }
+            guard !parsed.contains(where: { $0.id == key }) else { return nil }
+            let options = q["options"] as? [Packet] ?? []
+            let choices = rpc ? options.compactMap { $0["label"] as? String } : q["options"] as? [String] ?? []
+            let hints = options.map { $0["description"] as? String ?? "" }
+            let secret = q["isSecret"] as? Bool == true
+            guard !secret || rpc, choices.count <= 100, !rpc || choices.count == options.count else { return nil }
+            parsed.append(Field(id: key, title: title, choices: choices, hints: hints, secret: secret,
+                                custom: !rpc || choices.isEmpty || q["isOther"] as? Bool == true))
+        }
+        fields = parsed
+    }
+
+    var valid: Bool {
+        !sending && fields.allSatisfy { field in
+            guard let value = answers[field.id], !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  field.custom || field.choices.contains(value) else { return false }
+            return true
+        } && answers.values.reduce(0) { $0 + $1.utf8.count } <= 32000
+    }
+
+    func message() throws -> String {
+        guard route != .request else { throw TalkError.invalid }
+        let entries = fields.map { ["questionItemId": $0.id, "question": $0.title, "answer": answers[$0.id] ?? ""] }
+        let data = try JSONSerialization.data(withJSONObject: entries, options: [.sortedKeys])
+        let json = String(decoding: data, as: UTF8.self).replacingOccurrences(of: "<", with: "\\u003c")
+        return "<send_user_message_question_reply>\n" + json + "\n</send_user_message_question_reply>"
+    }
+
+    static func answered(_ text: String) -> [String: String]? {
+        let open = "<send_user_message_question_reply>", close = "</send_user_message_question_reply>"
+        guard text.hasPrefix(open), let end = text.range(of: close),
+              let data = String(text[..<end.lowerBound].dropFirst(open.count)).data(using: .utf8),
+              let entries = try? JSONSerialization.jsonObject(with: data) as? [Packet] else { return nil }
+        var values = [String: String]()
+        for entry in entries {
+            if let key = entry["questionItemId"] as? String, let value = entry["answer"] as? String { values[key] = value }
+        }
+        return values
+    }
+}
+
 struct TalkLine: Identifiable {
     let id: String
     let user: Bool
@@ -13,6 +95,7 @@ final class Conversation: ObservableObject, Identifiable {
     let name: String
     let title: String
     let leadID: String?
+    let projectID: String?
     @Published var lines = [TalkLine]()
     @Published var draft = ""
     @Published var notice: String?
@@ -22,17 +105,20 @@ final class Conversation: ObservableObject, Identifiable {
     @Published var sending = false
     @Published var ready = false
     @Published var lastReply = ""
+    @Published var forms: [AnswerForm] = []
+    @Published var receipt: String?
     var loaded = false
     var finished = Set<String>()
     var streaming = Set<String>()
     var cursor: String?
     @Published var older = false
-    var canSend: Bool { ready && !loading && !sending && !external && leadID == nil }
-    init(id: String, name: String, title: String, leadID: String? = nil) {
+    var canSend: Bool { ready && !loading && !sending && !external && leadID == nil && forms.isEmpty }
+    init(id: String, name: String, title: String, leadID: String? = nil, projectID: String? = nil) {
         self.id = id
         self.name = name
         self.title = title
         self.leadID = leadID
+        self.projectID = projectID
     }
 
     static func transcript(_ turns: [Packet]) -> [TalkLine] {
@@ -51,7 +137,8 @@ final class Conversation: ObservableObject, Identifiable {
                     text = item["text"] as? String ?? ""
                 default: return nil
                 }
-                return text.isEmpty ? nil : TalkLine(id: id, user: user, text: text)
+                let display = user ? AnswerForm.answered(text)?.sorted { $0.key < $1.key }.map(\.value).joined(separator: "\n") : nil
+                return text.isEmpty ? nil : TalkLine(id: id, user: user, text: display ?? text)
             }
         }
     }
@@ -71,10 +158,15 @@ final class TalkStore: ObservableObject {
     @Published var selected: Conversation?
     @Published var unread = Set<String>()
     @Published var waiting = Set<String>()
-    @Published var starting = false
+    @Published private(set) var openingTitle: String?
+    var starting: Bool { openingTitle != nil }
     @Published var problem: String?
     var onState: ((String, String, String) -> Void)?
     var isBusyElsewhere: ((String) -> Bool)?
+    var externalQuestion: ((String) -> String?)?
+    var onForm: ((String, String?, String?) -> Void)?
+    var onAnswer: ((String, String) -> Void)?
+    @Published private(set) var asking = Set<String>()
     var onReply: ((Conversation, String) -> Void)?
     var approve: ((Conversation, String, @escaping (Bool) -> Void) -> Void)?
     var visible = false
@@ -86,12 +178,22 @@ final class TalkStore: ObservableObject {
         self.client = client
         self.defaults = defaults
         client.event = { [weak self] in self?.handle($0, $1) }
+        client.question = { [weak self] params, key, respond in
+            guard let self, let id = params["threadId"] as? String, let chat = self.known[id],
+                  self.activeOwners.contains(id), let turn = params["turnId"] as? String, chat.active == turn,
+                  let item = params["itemId"] as? String, let list = params["questions"] as? [Packet],
+                  let form = AnswerForm(turn: turn, item: item, questions: list, route: .request,
+                                        requestID: key, respond: respond) else { return false }
+            self.present(form, in: chat)
+            return true
+        }
         client.disconnected = { [weak self] in
             guard let self else { return }
             for chat in self.sessions {
                 chat.loaded = false
                 chat.ready = false
                 chat.active = nil
+                self.clearForms(chat)
                 chat.notice = TalkError.disconnected.localizedDescription
                 self.state(chat, "offline")
             }
@@ -114,6 +216,7 @@ final class TalkStore: ObservableObject {
             approve(chat, detail) { [weak self] allowed in
                 self?.waiting.remove(key)
                 reply(allowed && chat.active == id)
+                self?.state(chat, "approvalResolved")
                 self?.state(chat, chat.active == nil ? "idle" : "thinking")
             }
         }
@@ -123,9 +226,10 @@ final class TalkStore: ObservableObject {
     }
 
     @discardableResult
-    private func register(_ id: String, _ name: String, _ title: String, _ lead: String? = nil) -> Conversation {
+    private func register(_ id: String, _ name: String, _ title: String, _ lead: String? = nil,
+                          projectID: String? = nil) -> Conversation {
         if let chat = known[id] { return chat }
-        let chat = Conversation(id: id, name: name, title: title, leadID: lead)
+        let chat = Conversation(id: id, name: name, title: title, leadID: lead, projectID: projectID)
         sessions.append(chat)
         known[id] = chat
         return chat
@@ -137,7 +241,7 @@ final class TalkStore: ObservableObject {
         unread.remove(chat.id)
         problem = nil
         state(chat, chat.active == nil ? "chat" : "thinking")
-        if (!chat.ready || !chat.loaded) && !chat.loading && chat.active == nil {
+        if (!chat.ready || !chat.loaded || externalQuestion?(chat.id) != nil) && !chat.loading && chat.active == nil {
             Task { await self.refresh(chat) }
         }
     }
@@ -164,33 +268,168 @@ final class TalkStore: ObservableObject {
 
     func newChat(directory: URL, readOnly: Bool = false) async {
         guard !starting else { return }
-        starting = true
-        defer { starting = false }
+        openingTitle = directory.lastPathComponent
+        _ = await createChat(directory: directory, readOnly: readOnly)
+    }
+
+    /// Reserve the launch synchronously so a double click cannot start two threads.
+    /// Keep old drafts in their conversations, with no active composer on failure.
+    func startProject(id: String, name: String, directory: URL, onCreated: @escaping (String) -> Void) -> Bool {
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        var folder: ObjCBool = false
+        guard !starting, !id.isEmpty, !title.isEmpty, directory.isFileURL,
+              FileManager.default.fileExists(atPath: directory.path, isDirectory: &folder), folder.boolValue,
+              FileManager.default.isReadableFile(atPath: directory.path),
+              FileManager.default.isExecutableFile(atPath: directory.path) else { return false }
+        openingTitle = title
+        if let old = selected, old.active == nil { state(old, "idle") }
+        selected = nil
+        problem = nil
+        Task {
+            if let threadID = await createChat(directory: directory, readOnly: false, projectID: id) {
+                onCreated(threadID)
+            }
+        }
+        return true
+    }
+
+    private func createChat(directory: URL, readOnly: Bool, projectID: String? = nil) async -> String? {
+        defer { openingTitle = nil }
         do {
             // The desktop activity index omits an unclassified app-server session.
+            // Stable thread/start accepts cwd. AgentHQ binds the returned UUID locally.
             var params: Packet = ["cwd": directory.path, "ephemeral": false, "threadSource": "user"]
             if readOnly { params["sandbox"] = "read-only" }
             let reply = try await client.request("thread/start", params)
             guard let thread = reply["thread"] as? Packet, let id = thread["id"] as? String,
-                  UUID(uuidString: id) != nil else { throw TalkError.invalid }
-            let chat = register(id, "Codex " + id.suffix(4).uppercased(), directory.lastPathComponent)
+                  UUID(uuidString: id) != nil, known[id] == nil else { throw TalkError.invalid }
+            if let projectID {
+                let expected = directory.resolvingSymlinksInPath().standardizedFileURL.path
+                let roots = [reply["cwd"], thread["cwd"]].compactMap { $0 as? String }
+                guard !roots.isEmpty, roots.allSatisfy({
+                    $0.hasPrefix("/") && URL(fileURLWithPath: $0).resolvingSymlinksInPath().standardizedFileURL.path == expected
+                }), (thread["projectId"] as? String ?? projectID) == projectID else {
+                    problem = "Codex returned a different project or folder. Reopen the floor and try again."
+                    return nil
+                }
+            }
+            let chat = register(id, "Codex " + id.suffix(4).uppercased(), openingTitle ?? directory.lastPathComponent,
+                                projectID: projectID)
             chat.loaded = true
             chat.ready = true
             select(chat)
-        } catch { problem = error.localizedDescription }
+            return id
+        } catch {
+            problem = error.localizedDescription
+            return nil
+        }
     }
 
-    private func history(_ chat: Conversation, cursor: String? = nil) async throws -> (lines: [TalkLine], busy: Bool, cursor: String?) {
+    private func present(_ form: AnswerForm, in chat: Conversation) {
+        guard !chat.forms.contains(where: { $0.item == form.item && $0.turn == form.turn }) else { return }
+        chat.receipt = nil
+        chat.forms.append(form)
+        updateCue(chat)
+    }
+
+    private func clearForms(_ chat: Conversation) {
+        guard !chat.forms.isEmpty else { return }
+        chat.forms.removeAll()
+        updateCue(chat)
+    }
+
+    private func updateCue(_ chat: Conversation) {
+        if let form = chat.forms.first {
+            asking.insert(chat.id)
+            if form.route != .queue {
+                let field = form.fields[0]
+                onForm?(chat.id, form.item, field.secret ? "Private question in Chat" : field.title)
+            }
+        } else {
+            asking.remove(chat.id)
+            onForm?(chat.id, nil, nil)
+        }
+    }
+
+    private func pendingForm(_ turn: Packet?, item: String) -> AnswerForm? {
+        guard let turn, let id = turn["id"] as? String, let items = turn["items"] as? [Packet],
+              let prompt = items.first(where: { $0["id"] as? String == item && $0["type"] as? String == "agentMessage" }),
+              let list = prompt["questions"] as? [Packet],
+              let form = AnswerForm(turn: id, item: item, questions: list, route: .queue) else { return nil }
+        let texts = items.filter { $0["type"] as? String == "userMessage" }.flatMap { $0["content"] as? [Packet] ?? [] }
+        return hasAnswer(texts, for: form) ? nil : form
+    }
+
+    private func hasAnswer(_ inputs: [Packet], for form: AnswerForm) -> Bool {
+        inputs.contains { input in
+            guard let text = input["text"] as? String, let answers = AnswerForm.answered(text) else { return false }
+            return form.fields.contains { answers[$0.id] != nil }
+        }
+    }
+
+    private func alreadyQueued(_ form: AnswerForm, in chat: Conversation) async throws -> Bool {
+        let reply = try await client.request("thread/queue/list", ["threadId": chat.id, "limit": 100])
+        guard let entries = reply["data"] as? [Packet], reply["nextCursor"] as? String == nil else { throw TalkError.invalid }
+        return hasAnswer(entries.flatMap { $0["input"] as? [Packet] ?? [] }, for: form)
+    }
+
+    func submit(_ form: AnswerForm, in chat: Conversation) async {
+        guard selected === chat, chat.forms.first === form, form.valid, !chat.sending, !chat.loading,
+              chat.leadID == nil, known[chat.id] === chat else { return }
+        form.error = nil
+        form.sending = true
+        do {
+            if form.route == .queue {
+                guard chat.external, chat.active == nil, externalQuestion?(chat.id) == form.item else { throw TalkError.unavailable }
+                if try await !alreadyQueued(form, in: chat) {
+                    let current = try await history(chat)
+                    guard let fresh = pendingForm(current.latest, item: form.item), fresh.turn == form.turn,
+                          fresh.fields == form.fields, chat.forms.first === form,
+                          externalQuestion?(chat.id) == form.item else { throw TalkError.unavailable }
+                    let nonce = form.id.uuidString.lowercased()
+                    let input: [Packet] = [["type":"text", "text":try form.message()]]
+                    let reply = try await client.request("thread/queue/add", ["threadId":chat.id, "input":input,
+                                                                            "clientUserMessageId":nonce])
+                    guard let queued = reply["queuedSubmission"] as? Packet,
+                          queued["clientUserMessageId"] as? String == nonce else { throw TalkError.invalid }
+                }
+                chat.receipt = "Answer queued in Codex for the next turn. The current turn is still running."
+            } else {
+                guard activeOwners.contains(chat.id), chat.active == form.turn else { throw TalkError.unavailable }
+                if let respond = form.respond {
+                    try respond(["answers":form.answers.mapValues { ["answers":[$0]] }])
+                    // A JSON-RPC response has no reply of its own. Wait for serverRequest/resolved.
+                    return
+                }
+                let input: [Packet] = [["type":"text", "text":try form.message()]]
+                let reply = try await client.request("turn/steer", ["threadId":chat.id, "expectedTurnId":form.turn,
+                                                "input":input, "clientUserMessageId":form.id.uuidString.lowercased()])
+                guard reply["turnId"] as? String == form.turn else { throw TalkError.invalid }
+                guard chat.forms.first === form else { return }
+                chat.put(TalkLine(id:form.id.uuidString, user:true,
+                                  text:form.fields.compactMap { form.answers[$0.id] }.joined(separator:"\n")))
+                chat.receipt = "Answer sent to this turn."
+            }
+            onAnswer?(chat.id, form.item)
+            chat.forms.removeAll { $0 === form }
+            updateCue(chat)
+        } catch {
+            form.sending = false
+            form.error = error.localizedDescription
+        }
+    }
+
+    private func history(_ chat: Conversation, cursor: String? = nil) async throws -> (lines: [TalkLine], busy: Bool, cursor: String?, latest: Packet?) {
         var parameters: Packet = ["threadId": chat.id, "itemsView": "full", "sortDirection": "desc", "limit": 10]
         if let cursor { parameters["cursor"] = cursor }
         let page = try await client.request("thread/turns/list", parameters)
         guard let turns = page["data"] as? [Packet] else { throw TalkError.invalid }
         let busy = turns.first?["status"] as? String == "inProgress"
-        return (Conversation.transcript(turns), busy, page["nextCursor"] as? String)
+        return (Conversation.transcript(turns), busy, page["nextCursor"] as? String, turns.first)
     }
 
     func refresh(_ chat: Conversation, older: Bool = false) async {
-        guard !chat.loading, !chat.sending, chat.active == nil else { return }
+        guard !chat.loading, !chat.sending, chat.active == nil, chat.forms.first?.sending != true else { return }
         chat.loading = true
         defer { chat.loading = false }
         do {
@@ -201,6 +440,19 @@ final class TalkStore: ObservableObject {
             } else {
                 chat.lines = page.lines
                 chat.external = page.busy || isBusyElsewhere?(chat.id) == true
+                if chat.external, chat.leadID == nil, let key = externalQuestion?(chat.id),
+                   let form = pendingForm(page.latest, item: key) {
+                    if chat.forms.first?.item != key || chat.forms.first?.turn != form.turn {
+                        clearForms(chat)
+                        if (try? await alreadyQueued(form, in: chat)) == true {
+                            chat.receipt = "Answer already queued in Codex for the next turn."
+                            onAnswer?(chat.id, form.item)
+                        } else { present(form, in: chat) }
+                    }
+                } else {
+                    clearForms(chat)
+                    if !chat.external { chat.receipt = nil }
+                }
                 chat.ready = true
             }
             chat.cursor = page.cursor
@@ -272,6 +524,14 @@ final class TalkStore: ObservableObject {
 
     private func handle(_ method: String, _ params: Packet) {
         guard let id = params["threadId"] as? String, let chat = known[id], activeOwners.contains(id) else { return }
+        if method == "serverRequest/resolved", let request = params["requestId"],
+           let form = chat.forms.first(where: { $0.requestID == CodexClient.requestKey(request) }) {
+            chat.receipt = form.sending ? "Question resolved by Codex." : "This question is no longer pending."
+            onAnswer?(chat.id, form.item)
+            chat.forms.removeAll { $0 === form }
+            updateCue(chat)
+            return
+        }
         let turn = params["turn"] as? Packet
         let turnID = (params["turnId"] ?? turn?["id"]) as? String
         guard let turnID, !chat.finished.contains(turnID) else { return }
@@ -287,9 +547,14 @@ final class TalkStore: ObservableObject {
         case "item/completed":
             guard let item = params["item"] as? Packet, item["type"] as? String == "agentMessage",
                   let key = item["id"] as? String, let text = item["text"] as? String else { return }
+            if let questions = item["questions"] as? [Packet],
+               let form = AnswerForm(turn:turnID, item:key, questions:questions, route:.live) {
+                present(form, in:chat)
+            }
             chat.put(TalkLine(id: key, user: false, text: text))
             chat.lastReply = text
         case "turn/completed":
+            clearForms(chat)
             chat.finished.insert(turnID)
             activeOwners.remove(id)
             chat.active = nil

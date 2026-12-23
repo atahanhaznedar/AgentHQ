@@ -34,12 +34,30 @@ final class AgentHQ: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self?.showDashboard(agent)
         }
         talk = TalkHost(model: menuBar.model, lighting: lighting)
+        menuBar.model.showSettings = { [weak self] in self?.showSettings() }
         menuBar.model.showTalk = { [weak self] id in
             self?.menuBar.close()
             self?.talk.show(id)
         }
         talk.store.onState = { [weak self] id, state, text in
+            if state == "approval" { self?.monitor.approvals.insert(id) }
+            if state == "approvalResolved" || state == "offline" { self?.monitor.approvals.remove(id) }
             self?.office?.talkState(id, state, text)
+        }
+        talk.store.onAnswer = { [weak self] id, key in
+            self?.monitor.answeredQuestions[id] = key
+            self?.monitor.refresh()
+        }
+        talk.store.onForm = { [weak self] id, key, title in
+            guard let self else { return }
+            if let key, let title {
+                let preview = CodexFeed.publicPreview(title)
+                self.monitor.chatQuestions[id] = ["kind":"question", "key":key,
+                    "text":preview.isEmpty ? "Can you check my question in Chat?" : preview]
+            } else {
+                self.monitor.chatQuestions.removeValue(forKey: id)
+            }
+            self.monitor.refresh()
         }
         monitor.start()
         #if TALK_UI_TEST
@@ -83,6 +101,22 @@ final class AgentHQ: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         office = LocalOffice(monitor: monitor, lighting: lighting)
         office.onTalk = { [weak self] id in self?.menuBar.model.showTalk?(id) }
+        office.onStartProject = { [weak self] id, name, directory in
+            guard let self else { return false }
+            self.menuBar.close()
+            return self.talk.startProject(id: id, name: name, directory: directory) { [weak self] thread in
+                ProjectBindings.remember(thread: thread, floor: id)
+                self?.monitor.refresh()
+            }
+        }
+        office.onSavedChat = { [weak self] id, name, title, lead in
+            self?.menuBar.close()
+            return self?.talk.showSaved(id: id, name: name, title: title, lead: lead) == true
+        }
+        office.onNewChat = { [weak self] in
+            self?.menuBar.close()
+            return self?.talk.chooseNewChat() == true
+        }
         window.contentView = office.view
         window.makeFirstResponder(office.view)
         office.load()
@@ -135,6 +169,7 @@ final class AgentHQ: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         let app = menu("AgentHQ")
         app.addItem(withTitle: "About AgentHQ", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        app.addItem(withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",").target = self
         #if !TALK_PREVIEW
         let check = app.addItem(withTitle: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
         check.target = self
@@ -167,7 +202,6 @@ final class AgentHQ: NSObject, NSApplicationDelegate, NSWindowDelegate {
         add(view, "Search Agents or Tasks", "k", .search)
         add(view, "All Agents", "1", .new)
         add(view, "Activity Feed", "2", .history)
-        add(view, "Choose Workspace…", "3", .scenery)
         view.addItem(.separator())
         add(view, "Refresh Activity", "r", .refresh)
         view.addItem(.separator())
@@ -184,6 +218,11 @@ final class AgentHQ: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func showTalk() { menuBar.model.showTalk?(nil) }
+
+    @objc private func showSettings() {
+        showDashboard()
+        office.send(.settings)
+    }
 
     @objc private func checkForUpdates() {
         menuBar.show()

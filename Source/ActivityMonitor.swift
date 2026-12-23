@@ -2,6 +2,21 @@ import Combine
 import Foundation
 import class AppKit.NSWorkspace
 
+// Codex can have two projects with the same working folder. Keep the
+// explicit choice for chats started here without changing the Codex indexes.
+enum ProjectBindings {
+    static var current: [String: String] {
+        UserDefaults.standard.dictionary(forKey: "OfficeThreadFloors") as? [String: String] ?? [:]
+    }
+
+    @MainActor static func remember(thread: String, floor: String) {
+        guard UUID(uuidString: thread) != nil, !floor.isEmpty else { return }
+        var saved = current
+        saved[thread] = floor
+        UserDefaults.standard.set(saved, forKey: "OfficeThreadFloors")
+    }
+}
+
 /// The menu and the dashboard share one reader, even when both are visible.
 @MainActor
 final class ActivityMonitor: ObservableObject {
@@ -10,7 +25,13 @@ final class ActivityMonitor: ObservableObject {
 
     private typealias Reply = (Any?, String?) -> Void
     private let queue = DispatchQueue(label: "local.agenthq.reader", qos: .utility)
-    private let fetch: () throws -> [String: Any]
+    private let fetch: (() throws -> [String: Any])?
+    // The menu does not need question previews or access to the session tail.
+    var dashboardOpen = false
+    var approvals = Set<String>()
+    var chatQuestions: [String: [String: String]] = [:]
+    var answeredQuestions: [String: String] = [:]
+    private var visits = CodexFeed.PendingVisits()
     private var timer: AnyCancellable?
     private var wake: AnyCancellable?
     private var waiting: [Reply] = []
@@ -20,7 +41,7 @@ final class ActivityMonitor: ObservableObject {
     static let coworkerCount = 16
     private var avatars: [String: Int] = [:]
 
-    init(fetch: @escaping () throws -> [String: Any] = { try CodexFeed().snapshot() }) {
+    init(fetch: (() throws -> [String: Any])? = nil) {
         self.fetch = fetch
     }
 
@@ -57,10 +78,15 @@ final class ActivityMonitor: ObservableObject {
     func refresh() {
         guard timer != nil, !reading else { return }
         reading = true
-        queue.async { [weak self, fetch, generation] in
-            let result = try? fetch()
-            DispatchQueue.main.async {
+        let approvals = self.approvals.union(chatQuestions.keys)
+        queue.async { [weak self, fetch, generation, dashboardOpen, visits, approvals] in
+            var updatedVisits = visits
+            let result = try? fetch?() ?? CodexFeed().snapshot(bindings: ProjectBindings.current,
+                                                              includeRequests: dashboardOpen,
+                                                              visits: &updatedVisits, approvals: approvals)
+            DispatchQueue.main.async { [updatedVisits] in
                 guard let self, self.generation == generation else { return }
+                if result != nil { self.visits = updatedVisits }
                 self.reading = false
                 if !self.attempted { self.attempted = true }
                 self.snapshot = result.map(self.assignAvatars)
@@ -95,9 +121,19 @@ final class ActivityMonitor: ObservableObject {
             }
         }
         for i in rows.indices {
-            if let id = rows[i]["id"] as? String { rows[i]["avatar"] = current[id] }
+            if let id = rows[i]["id"] as? String {
+                rows[i]["avatar"] = current[id]
+                if dashboardOpen, let question = chatQuestions[id] { rows[i]["attention"] = question }
+                // The session file may still show the prompt until Codex consumes the accepted input.
+                if let answered = answeredQuestions[id],
+                   let cue = rows[i]["attention"] as? [String: String], cue["kind"] == "question",
+                   cue["key"] == answered {
+                    rows[i].removeValue(forKey: "attention")
+                }
+            }
         }
         avatars = current
+        answeredQuestions = answeredQuestions.filter { current[$0.key] != nil }
         var result = snapshot
         result["agents"] = rows
         return result
